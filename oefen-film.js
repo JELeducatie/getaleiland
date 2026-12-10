@@ -1,0 +1,193 @@
+// Uitlegfilm: dia's met bewegend beeld en ondertitels, voorgelezen met de Nederlandse stem van het apparaat (als die er is).
+// Beeldtypes volgen de theorieblokken van Getal & Ruimte: getallenlijn, plaatswaardetabel, komma verschuiven, afronden, vergelijken.
+(function () {
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const PLEKKEN = { 6: 'miljoenen', 5: 'honderdduizendtallen', 4: 'tienduizendtallen', 3: 'duizendtallen', 2: 'honderdtallen', 1: 'tientallen', 0: 'eenheden', '-1': 'tienden', '-2': 'honderdsten', '-3': 'duizendsten', '-4': 'tienduizendsten' };
+  const KORT = { 6: 'M', 5: 'HD', 4: 'TD', 3: 'D', 2: 'H', 1: 'T', 0: 'E', '-1': 't', '-2': 'h', '-3': 'd', '-4': 'td' };
+  const factor = (p) => (p >= 0 ? '1' + '0'.repeat(p) : '0,' + '0'.repeat(-p - 1) + '1');
+  const nf = (value, dec) => { if (dec != null) { const [w, f] = Number(value).toFixed(dec).split('.'); return groepeer(w) + (f ? ',' + f : ''); } const [w, f] = String(+Number(value).toFixed(4)).split('.'); return groepeer(w) + (f ? ',' + f : ''); };
+  const groepeer = (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+  // '832,475' → [{d:'8',p:2}, …] en aantal decimalen
+  function cijfers(text) {
+    const [whole, frac = ''] = String(text).replace(/\s/g, '').split(',');
+    return [...whole].map((d, i) => ({ d, p: whole.length - 1 - i })).concat([...frac].map((d, i) => ({ d, p: -1 - i })));
+  }
+  function getalHtml(list, opts = {}) {
+    const { mark = {}, ghost = new Set(), labels = {} } = opts;
+    let html = '';
+    list.forEach((item, index) => {
+      if (index > 0 && item.p === -1) html += '<span class="komma-teken">,</span>';
+      else if (index > 0 && item.p >= 3 && item.p % 3 === 2) html += '<span class="spatie"></span>';
+      html += `<span class="cijfer ${mark[item.p] || ''} ${ghost.has(item.p) ? 'ghost' : ''}">${esc(item.d)}${labels[item.p] ? `<em class="${mark[item.p] === 'kijk' ? 'onder' : ''}">${esc(labels[item.p])}</em>` : ''}</span>`;
+    });
+    return `<div class="getal-groot">${html}</div>`;
+  }
+
+  const VIS = {
+    titel(v, stap) {
+      return `<div class="vis-titel">${(v.items || []).map((item, i) => `<div class="titel-item ${i <= stap ? 'in' : ''}"><b>${esc(item.groot)}</b>${item.klein ? `<small>${esc(item.klein)}</small>` : ''}</div>`).join('')}</div>`;
+    },
+    getallenlijn(v, stap) {
+      const W = 640, H = 170, L = 56, R = 584, Y = 112;
+      const x = (n) => L + (n - v.van) / (v.tot - v.van) * (R - L);
+      let ticks = '';
+      const n = Math.round((v.tot - v.van) / v.stap);
+      for (let i = 0; i <= n; i += 1) {
+        const val = v.van + i * v.stap; const major = Math.abs(val / v.groot - Math.round(val / v.groot)) < 1e-9;
+        ticks += `<line x1="${x(val)}" x2="${x(val)}" y1="${Y - (major ? 12 : 6)}" y2="${Y + (major ? 12 : 6)}" class="${major ? 'maj' : 'min'}"/>`;
+        if (major) ticks += `<text x="${x(val)}" y="${Y + 34}" class="lbl">${nf(val, v.dec)}</text>`;
+      }
+      const pijlen = (v.pijlen || []).filter((p) => (p.stap ?? 0) <= stap).map((p, i) => { const h = p.hoog ? 34 : 0; return `<g class="pijl ${p.kleur || ''}" style="animation-delay:${i * 0.05}s"><line x1="${x(p.waarde)}" x2="${x(p.waarde)}" y1="${Y - 48 - h}" y2="${Y - 16}"/><path d="M${x(p.waarde) - 7},${Y - 24} L${x(p.waarde)},${Y - 12} L${x(p.waarde) + 7},${Y - 24}"/><text x="${x(p.waarde)}" y="${Y - 56 - h}">${esc(p.label ?? nf(p.waarde))}</text></g>`; }).join('');
+      return `<svg class="vis-lijn" style="overflow:visible" viewBox="0 0 ${W} ${H}"><line x1="${L - 10}" x2="${R + 10}" y1="${Y}" y2="${Y}" class="as"/>${ticks}${pijlen}</svg>`;
+    },
+    plaatswaarde(v, stap) {
+      const list = cijfers(v.getal);
+      const order = v.volgorde || list.map((item) => item.p);
+      const shown = order.slice(0, Math.max(0, stap - (v.start ?? 1) + 1));
+      const now = shown[shown.length - 1];
+      const kc = (item, html) => (item.p === -1 ? html : '');
+      const cols = list.map((item) => kc(item, '<th></th>') + `<th>${esc(v.kort ? KORT[item.p] : PLEKKEN[item.p]).replace(/(duizend|honderd|tien)(?=[a-z])/g, '$1&shy;')}</th>`).join('');
+      const cells = list.map((item) => kc(item, '<td class="komma-cel">,</td>') + `<td class="${item.p === now ? 'nu' : shown.includes(item.p) ? 'al' : ''} ${v.markeer === item.p ? 'nu' : ''}">${esc(item.d)}${item.p === -1 ? '' : ''}</td>`).join('');
+      const komma = list.findIndex((item) => item.p === -1);
+      const vals = list.map((item) => kc(item, '<td class="waarde"></td>') + `<td class="waarde">${shown.includes(item.p) || v.markeer === item.p ? esc(waardeTekst(item)) : ''}</td>`).join('');
+      return `<div class="vis-tabel"><table style="--komma:${komma}"><tr>${cols}</tr><tr class="cijfers">${cells}</tr><tr>${vals}</tr></table>
+        ${now != null || v.markeer != null ? `<p class="som">${esc(somTekst(list.find((item) => item.p === (v.markeer ?? now))))}</p>` : ''}</div>`;
+    },
+    komma(v, stap, vorige = -1) {
+      // vaste vakjes met spookcijfers (nullen), de komma schuift er overheen
+      const [whole, frac = ''] = v.getal.split(',');
+      const k = v.k; const keer = v.keer;
+      let digits = whole + frac; let komma = whole.length; let lead = 0;
+      if (keer) { const extra = Math.max(0, k - frac.length); digits += '0'.repeat(extra); }
+      else { lead = Math.max(0, k - whole.length + 1); digits = '0'.repeat(lead) + digits; komma += lead; }
+      const target = keer ? komma + k : komma - k;
+      const pos = stap >= 1 && vorige >= 1 ? target : komma; const beweeg = stap >= 1 && vorige < 1;
+      const isGhost = (i) => (keer ? i >= whole.length + frac.length : i < lead);
+      const cells = [...digits].map((d, i) => `<span class="vak ${isGhost(i) ? (stap >= 2 ? 'nieuw' : 'ghost') : ''}">${d}</span>`).join('');
+      const hops = stap >= 1 ? Array.from({ length: k }, (_, i) => { const from = keer ? komma + i : komma - i; const to = keer ? from + 1 : from - 1; return `<path class="hop ${vorige >= 1 ? 'klaar' : ''}" style="animation-delay:${i * 0.35}s" d="M${from * 48 + 2},6 Q${(from + to) / 2 * 48 + 2},-26 ${to * 48 + 2},6"/>`; }).join('') : '';
+      const showComma = !(keer && target >= digits.length);
+      return `<div class="vis-komma"><div class="som-regel">${esc(v.getal)} ${keer ? '·' : ':'} ${esc(groepeer(String(10 ** k)))}</div>
+        <div class="vakken" style="width:${digits.length * 48}px"><svg class="hops" viewBox="0 -30 ${digits.length * 48} 40" width="${digits.length * 48}" height="40">${hops}</svg>${cells}${showComma || stap < 1 ? `<span class="schuif-komma" ${beweeg ? `data-naar="${target * 48 - 7}"` : ''} style="left:${pos * 48 - 7}px">,</span>` : ''}</div>
+        <p class="hint-groot">${stap >= 1 ? `${k} ${k === 1 ? 'nul' : 'nullen'}, dus de komma ${k} ${k === 1 ? 'plaats' : 'plaatsen'} naar ${keer ? 'rechts →' : '← links'}` : '&nbsp;'}</p>
+        ${stap >= 3 ? `<div class="uitkomst">= ${esc(v.uitkomst)}</div>` : ''}</div>`;
+    },
+    afronden(v, stap) {
+      // v.op = aantal decimalen (negatief: tientallen …); stap 1: plek, 2: cijfer erna, 3: besluit, 4: uitkomst
+      const list = cijfers(v.getal);
+      const plek = -v.op; const erna = plek - 1;
+      const next = list.find((item) => item.p === erna);
+      const omhoog = next && Number(next.d) >= 5;
+      const mark = {}; const labels = {};
+      if (stap >= 1) { mark[plek] = 'doel'; labels[plek] = v.op > 0 ? `${v.op}e decimaal` : v.op === 0 ? 'gehelen' : PLEKKEN[plek]; }
+      if (stap >= 2 && next) { mark[erna] = 'kijk'; labels[erna] = 'kijk hiernaar'; }
+      const cut = new Set(stap >= 3 ? list.filter((item) => item.p < erna).map((item) => item.p) : []);
+      return `<div class="vis-afronden">${getalHtml(list, { mark, labels, ghost: stap >= 4 ? cut : new Set() })}
+        ${stap >= 3 && next ? `<p class="besluit ${omhoog ? 'op' : 'neer'}">${esc(next.d)} is ${omhoog ? '5 of groter → naar boven' : 'kleiner dan 5 → naar beneden'}</p>` : '<p class="besluit leeg">&nbsp;</p>'}
+        ${stap >= 4 ? `<div class="uitkomst">${esc(v.uitkomst)}</div>` : ''}</div>`;
+    },
+    vergelijk(v, stap) {
+      // getallen onder elkaar met de komma's recht; stap 1: nullen erbij, stap 2: verschil
+      const list = v.getallen.map((g) => { const [w, f = ''] = g.split(','); return { w, f }; });
+      const maxW = Math.max(...list.map((g) => g.w.length)); const maxF = Math.max(...list.map((g) => g.f.length));
+      const diffCol = (() => {
+        for (let c = 0; c < maxW + maxF; c += 1) {
+          const col = list.map((g) => (g.w.padStart(maxW, ' ') + g.f.padEnd(maxF, '0'))[c]);
+          if (new Set(col).size > 1) return c;
+        }
+        return -1;
+      })();
+      const rows = list.map((g) => {
+        const w = g.w.padStart(maxW, ' ');
+        const cells = [...w].map((d, c) => `<span class="vak ${d === ' ' ? 'leeg' : ''} ${stap >= 2 && c === diffCol ? 'verschil' : ''}">${d === ' ' ? '' : d}</span>`).join('') + '<span class="vak komma">,</span>'
+          + [...g.f.padEnd(maxF, '0')].map((d, i) => `<span class="vak ${i >= g.f.length ? (stap >= 1 ? 'nieuw' : 'ghost') : ''} ${stap >= 2 && maxW + i === diffCol ? 'verschil' : ''}">${d}</span>`).join('');
+        return `<div class="rij">${cells}</div>`;
+      }).join('');
+      return `<div class="vis-vergelijk">${rows}${stap >= 3 && v.conclusie ? `<div class="uitkomst ${v.conclusie.length > 22 ? 'klein' : ''}">${esc(v.conclusie)}</div>` : ''}</div>`;
+    },
+    regel(v) {
+      return `<div class="vis-regel">${(v.regels || []).map((r) => `<div class="regelkaart"><b>${esc(r.kop)}</b><span>${esc(r.tekst)}</span></div>`).join('')}</div>`;
+    }
+  };
+  function waardeTekst(item) {
+    if (!item) return '';
+    if (item.p >= 0) return groepeer(item.d + '0'.repeat(item.p));
+    return '0,' + '0'.repeat(-item.p - 1) + item.d;
+  }
+  function somTekst(item) {
+    if (!item) return '';
+    const woorden = { '-1': 'tiende', '-2': 'honderdste', '-3': 'duizendste' };
+    const getalwoord = ['nul', 'een', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen'][Number(item.d)];
+    return `De ${item.d} staat bij de ${PLEKKEN[item.p]}: ${item.d} · ${factor(item.p)} = ${waardeTekst(item)}${item.p < 0 && woorden[item.p] ? ` (${getalwoord} ${woorden[item.p]})` : ''}`;
+  }
+  const beeld = (vis, stap = 99, vorige = 99) => (vis && VIS[vis.type] ? VIS[vis.type](vis, stap, vorige) : '');
+  // na het tekenen: de komma laten verschuiven
+  function beweeg(root) { root.querySelectorAll('[data-naar]').forEach((el) => { requestAnimationFrame(() => requestAnimationFrame(() => { el.style.left = el.dataset.naar + 'px'; })); }); }
+
+  // ---------- voorlezen ----------
+  function uitspraak(text) {
+    return String(text)
+      .replace(/(\d) (?=\d{3}\b)/g, '$1')
+      .replace(/€\s?(\d+),(\d{2})/g, '$1 euro $2')
+      .replace(/(\d),(\d)/g, '$1 komma $2')
+      .replace(/\s·\s/g, ' keer ').replace(/\s:\s/g, ' gedeeld door ').replace(/\s>\s/g, ' is groter dan ').replace(/\s<\s/g, ' is kleiner dan ')
+      .replace(/≈/g, 'is ongeveer').replace(/→/g, ', ').replace(/=/g, ' is ');
+  }
+  let stem = null;
+  const zoekStem = () => {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = speechSynthesis.getVoices();
+    return voices.find((v) => /^nl(-|_)NL/i.test(v.lang) && /Xander|Claire|Ellen|Colette|Fenna|Maarten|Google/i.test(v.name)) || voices.find((v) => /^nl/i.test(v.lang)) || null;
+  };
+  if ('speechSynthesis' in window) { stem = zoekStem(); speechSynthesis.addEventListener?.('voiceschanged', () => { stem = zoekStem(); }); }
+  let geluid = (() => { try { return localStorage.getItem('ascend-oefen-geluid') !== 'uit'; } catch { return true; } })();
+
+  // ---------- speler ----------
+  function speel(root, film, { titel = '', klaar = () => {}, klaarTekst = 'Ik ga oefenen' } = {}) {
+    let dia = 0; let regel = 0; let speelt = true; let timer = null; let token = 0; let laatst = { dia: -1, stap: -1 };
+    const stop = () => { clearTimeout(timer); token += 1; if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+    function teken() {
+      const d = film[dia];
+      const regels = d.regels.slice(0, regel + 1);
+      const stap = d.regels[regel]?.stap ?? regel;
+      root.innerHTML = `<div class="film">
+        <div class="film-kop"><span class="film-label">🎬 Uitleg</span><b>${esc(titel)}</b><span class="film-teller">${dia + 1} / ${film.length}</span></div>
+        <div class="film-beeld">${d.kop ? `<h2>${esc(d.kop)}</h2>` : ''}${beeld(d.vis, stap, laatst.dia === dia ? laatst.stap : -1)}</div>
+        <div class="film-tekst">${regels.map((r, i) => `<p class="${i === regel ? 'nu' : ''}">${esc(r.t)}</p>`).join('')}</div>
+        <div class="film-balk">${film.map((_, i) => `<i class="${i < dia ? 'al' : i === dia ? 'nu' : ''}"></i>`).join('')}</div>
+        <div class="film-knoppen"><button class="rond" data-f="terug" aria-label="Vorige">⏮</button><button class="rond groot" data-f="pauze" aria-label="${speelt ? 'Pauze' : 'Afspelen'}">${speelt ? '⏸' : '▶'}</button><button class="rond" data-f="verder" aria-label="Volgende">⏭</button>
+          <button class="rond ${geluid && stem ? '' : 'uit'}" data-f="geluid" title="${stem ? 'Voorlezen aan/uit' : 'Geen Nederlandse stem op dit apparaat: lees mee'}">${geluid && stem ? '🔊' : '🔇'}</button>
+          <span class="flex"></span><button class="spel-knop ${dia === film.length - 1 && regel === film[dia].regels.length - 1 ? 'glim' : 'zacht'}" data-f="klaar">${esc(klaarTekst)} →</button></div></div>`;
+      root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => knop(b.dataset.f)));
+      beweeg(root); laatst = { dia, stap };
+    }
+    function volgende() {
+      const d = film[dia];
+      if (regel < d.regels.length - 1) regel += 1;
+      else if (dia < film.length - 1) { dia += 1; regel = 0; }
+      else { speelt = false; teken(); return; }
+      teken(); plan();
+    }
+    function plan() {
+      stop(); if (!speelt) return;
+      const mijn = token; const tekst = film[dia].regels[regel].t;
+      const wacht = () => { if (mijn === token) timer = setTimeout(volgende, 900); };
+      if (geluid && stem && 'speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(uitspraak(tekst)); u.voice = stem; u.lang = stem.lang; u.rate = 0.95;
+        u.onend = wacht; u.onerror = () => { if (mijn === token) timer = setTimeout(volgende, Math.max(2600, tekst.length * 60)); };
+        speechSynthesis.speak(u);
+      } else timer = setTimeout(volgende, Math.max(2600, tekst.length * 60));
+    }
+    function knop(f) {
+      if (f === 'pauze') { speelt = !speelt; if (!speelt) stop(); teken(); if (speelt) plan(); }
+      if (f === 'verder') { stop(); if (dia < film.length - 1) { dia += 1; regel = 0; } else regel = film[dia].regels.length - 1; teken(); plan(); }
+      if (f === 'terug') { stop(); if (regel > 0) regel = 0; else if (dia > 0) dia -= 1; teken(); plan(); }
+      if (f === 'geluid') { geluid = !geluid; try { localStorage.setItem('ascend-oefen-geluid', geluid ? 'aan' : 'uit'); } catch { /* */ } stop(); teken(); plan(); }
+      if (f === 'klaar') { stop(); klaar(); }
+    }
+    teken(); plan();
+    return stop;
+  }
+
+  window.OefenFilm = { speel, beeld, beweeg, uitspraak, cijfers, PLEKKEN, factor };
+})();
