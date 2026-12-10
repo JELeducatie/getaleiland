@@ -105,6 +105,24 @@
       }).join('');
       return `<div class="vis-vergelijk">${rows}${stap >= 3 && v.conclusie ? `<div class="uitkomst ${v.conclusie.length > 22 ? 'klein' : ''}">${esc(v.conclusie)}</div>` : ''}</div>`;
     },
+    tabel(v, stap) {
+      // verhoudingstabel met bogen (×, :) boven en onder, zoals in het boek
+      const W = v.breed || 128; const L = v.rijen ? 150 : 0; const n = v.kolommen.length;
+      const zie = (cel) => cel && (typeof cel === 'string' ? '' : (cel.s ?? 0)) <= stap;
+      const tekst = (cel) => (cel == null ? '' : typeof cel === 'string' ? cel : cel.t);
+      const toon = (cel) => (cel == null ? '' : typeof cel === 'string' ? cel : zie(cel) ? cel.t : '');
+      const boog = (b, kant) => { const x1 = L + b.van * W + W / 2; const x2 = L + b.naar * W + W / 2; const m = (x1 + x2) / 2;
+        return kant === 'boven' ? `<path class="boog" d="M${x1},48 Q${m},6 ${x2},48"/><path class="punt" d="M${x2 - 7},41 L${x2},49 L${x2 + 5},40"/><text x="${m}" y="22">${esc(b.tekst)}</text>`
+          : `<path class="boog" d="M${x1},2 Q${m},44 ${x2},2"/><path class="punt" d="M${x2 - 7},9 L${x2},1 L${x2 + 5},10"/><text x="${m}" y="40">${esc(b.tekst)}</text>`; };
+      const bogen = (kant) => (v.bogen || []).filter((b) => b.kant === kant && (b.s ?? 0) <= stap).map((b) => boog(b, kant)).join('');
+      const breedte = L + n * W;
+      const rij = (key, i) => `<tr>${v.rijen ? `<th>${esc(v.rijen[i])}</th>` : ''}${v.kolommen.map((k) => `<td class="${k[key] && typeof k[key] !== 'string' && k[key].nieuw && zie(k[key]) ? 'nieuw' : ''} ${k.markeer ? 'mark' : ''}">${esc(toon(k[key]))}</td>`).join('')}</tr>`;
+      void tekst;
+      return `<div class="vis-vt"><div class="vt-wrap" style="width:${breedte}px"><svg width="${breedte}" height="52" viewBox="0 0 ${breedte} 52">${bogen('boven')}</svg>
+        <table style="width:${breedte}px"><colgroup>${v.rijen ? `<col style="width:${L}px">` : ''}${v.kolommen.map(() => `<col style="width:${W}px">`).join('')}</colgroup>${rij('boven', 0)}${rij('onder', 1)}</table>
+        <svg width="${breedte}" height="44" viewBox="0 0 ${breedte} 44">${bogen('onder')}</svg></div>
+        ${v.som && stap >= (v.somStap ?? 0) ? `<p class="som">${esc(v.som)}</p>` : ''}${v.uitkomst && stap >= (v.uitkomstStap ?? 99) ? `<div class="uitkomst">${esc(v.uitkomst)}</div>` : ''}</div>`;
+    },
     regel(v) {
       return `<div class="vis-regel">${(v.regels || []).map((r) => `<div class="regelkaart"><b>${esc(r.kop)}</b><span>${esc(r.tekst)}</span></div>`).join('')}</div>`;
     }

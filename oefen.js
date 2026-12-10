@@ -199,7 +199,7 @@
 
   function islandMap(list) {
     return `<section class="island"><img class="kaart" src="img/getaleiland.webp" alt="Kaart van Getaleiland">
-      ${list.filter((world) => world.wezen).map((world) => { const plek = WEZENS[world.wezen]; return `<button class="plek ${world.binnenkort ? 'dicht' : ''}" style="left:${plek.x}%;top:${plek.y}%" ${world.binnenkort ? 'disabled' : `data-world="${world.id}"`} aria-label="§ ${world.nr} ${esc(world.titel)}">
+      ${list.filter((world) => world.wezen).map((world) => { const plek = WEZENS[world.wezen]; return `<button class="plek ${world.binnenkort ? 'dicht' : ''}" style="left:${plek.x}%;top:${plek.y}%;width:${[9, 9, 11, 13, 15][stageOf(world) + 1]}%" ${world.binnenkort ? 'disabled' : `data-world="${world.id}"`} aria-label="§ ${world.nr} ${esc(world.titel)}">
         ${wezenImg(world)}<span class="label">§ ${world.nr}</span></button>`; }).join('')}
       <span class="krater" title="Hier woont De Nulvreter"><img src="img/nulvreter.webp" alt=""><span class="label">De Nulvreter</span></span></section>`;
   }
@@ -313,8 +313,10 @@
       body = `<div class="chosen">${current.chosen.map((item) => `<span class="chip on">${esc(item)}</span>`).join('') || '<span class="hint">Tik hieronder het kleinste getal eerst aan.</span>'}</div>
         <div class="chips">${v.opties.map((item) => `<button class="chip" data-chip="${esc(item)}" ${current.chosen.includes(item) || current.answered ? 'disabled' : ''}>${esc(item)}</button>`).join('')}</div>
         ${current.answered ? '' : `<button class="ghost" id="reset" ${current.chosen.length ? '' : 'disabled'}>Opnieuw kiezen</button>`}`;
+    } else if (v.soort === 'keuze') {
+      body = `<div class="choices keuzes">${v.opties.map((item) => `<button class="choice ${current.answered && item === current.keuze ? 'picked' : ''}" data-keuze="${esc(item)}" ${current.answered ? 'disabled' : ''}>${esc(item)}</button>`).join('')}</div>`;
     } else {
-      body = `<div class="answer-row"><input id="answer" inputmode="decimal" autocomplete="off" placeholder="jouw antwoord" ${current.answered ? 'disabled' : ''}><button class="primary" id="check" ${current.answered ? 'disabled' : ''}>Controleer</button></div>`;
+      body = `<div class="answer-row"><input id="answer" inputmode="${v.soort === 'verhouding' ? 'text' : 'decimal'}" autocomplete="off" placeholder="${v.soort === 'verhouding' ? 'bijv. 3 : 4' : 'jouw antwoord'}" ${current.answered ? 'disabled' : ''}><button class="primary" id="check" ${current.answered ? 'disabled' : ''}>Controleer</button></div>`;
     }
     const uitw = feedback && !feedback.goed && current.game.uitwerking ? current.game.uitwerking(v) : null;
     const fb = feedback ? (feedback.goed
@@ -326,7 +328,7 @@
     const mood = feedback ? (feedback.goed ? 'blij' : 'oei') : '';
     app.innerHTML = `${header(`wereld:${current.world.id}`)}<section class="paneel play ${current.game.expert ? 'expert' : ''}" style="--w:${current.world.kleur}"><div class="play-head"><span class="icon">${current.game.icoon}</span><strong>${esc(current.game.titel)}</strong><span class="score">✔ ${current.correct}</span></div>
       <div class="voortgang">${dots}</div>
-      <div class="arena"><div class="maatje ${mood}">${wezenImg(current.world)}</div><div class="vraagvak"><p class="question">${esc(v.tekst)}</p>${body}<div class="error" id="err"></div></div></div>${fb}</section>`;
+      <div class="arena"><div class="maatje ${mood}">${wezenImg(current.world)}</div><div class="vraagvak"><p class="question">${esc(v.tekst)}</p>${v.vis && window.OefenFilm ? `<div class="film-beeld mini vraagbeeld">${window.OefenFilm.beeld(v.vis)}</div>` : ''}${body}<div class="error" id="err"></div></div></div>${fb}</section>`;
     if (uitw && window.OefenFilm) window.OefenFilm.beweeg(app);
     const input = document.getElementById('answer');
     if (input && !current.answered) { input.focus(); input.addEventListener('keydown', (event) => { if (event.key === 'Enter') check(); }); document.getElementById('check').addEventListener('click', check); }
@@ -334,14 +336,15 @@
       current.chosen.push(button.dataset.chip);
       if (current.chosen.length === v.opties.length) check(); else renderQuestion();
     }));
+    app.querySelectorAll('[data-keuze]').forEach((button) => button.addEventListener('click', () => { current.keuze = button.dataset.keuze; check(); }));
     document.getElementById('reset')?.addEventListener('click', () => { current.chosen = []; renderQuestion(); });
     document.getElementById('next')?.addEventListener('click', () => { current.index += 1; nextQuestion(); });
   }
 
   function check() {
     const v = current.vraag;
-    const result = current.game.controleer(v, v.soort === 'volgorde' ? current.chosen : document.getElementById('answer').value);
-    if (result.leeg) { document.getElementById('err').textContent = 'Typ een getal. Een komma mag, bijvoorbeeld 3,58.'; return; }
+    const result = current.game.controleer(v, v.soort === 'volgorde' ? current.chosen : v.soort === 'keuze' ? current.keuze : document.getElementById('answer').value);
+    if (result.leeg) { document.getElementById('err').textContent = result.melding || 'Typ een getal. Een komma mag, bijvoorbeeld 3,58.'; return; }
     current.answered = true;
     if (result.goed) {
       current.correct += 1;

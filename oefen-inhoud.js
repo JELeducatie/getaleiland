@@ -19,7 +19,7 @@
   }
   // Invoer van een leerling: punt als duizendtal-scheiding herkennen (3.580) en als komma (3.58)
   function parseInput(text) {
-    let t = String(text || '').trim().replace(/[\s  ]/g, '').replace(/[−–]/g, '-').replace(/^€/, '');
+    let t = String(text || '').trim().replace(/[\s  ]/g, '').replace(/[−–]/g, '-').replace(/^€/, '').replace(/%$/, '');
     if (!t) return null;
     if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '');
     t = t.replace(',', '.');
@@ -648,6 +648,407 @@
       { t: 'Lager dan 5: naar beneden. Ieder krijgt €3,33.', stap: 4 }] }
   ];
 
+
+  // ---------- §4.4 en §4.5: procenten, verhoudingen, (omgekeerd) evenredig ----------
+  const d1 = (x, max = 2) => fmt(num(x, max));              // getal met hoogstens 'max' decimalen, nullen weg
+  const pct = (p) => fmt(shift(dec(String(p)), -2));       // 42 → 0,42
+  const ggd = (a, b) => (b ? ggd(b, a % b) : a);
+  const rond1 = (deel, geheel) => Math.round(deel * 1000 / geheel) / 10;
+  const keuzeCheck = (vraag, invoer) => (invoer === vraag.antwoord ? { goed: true } : { goed: false, fout: vraag.fout || 'keuze', uitleg: vraag.uitleg });
+  const vt = (kolommen, bogen, extra = {}) => ({ type: 'tabel', kolommen, bogen, ...extra });
+
+  GAMES.procentvan = {
+    titel: 'Procentpuls', icoon: '💯', leerdoel: 'Rekenen met percentages',
+    uitleg: { titel: 'p% van een getal', stappen: ['Procent betekent van de honderd: 42% is het 42/100 deel.', 'Schrijf 42% als 0,42 en vermenigvuldig: 42% van 580 = 0,42 · 580 = 243,6.', 'Geldbedragen rond je af op centen en je schrijft ≈: 8% van €5,65 = 0,08 · 5,65 ≈ €0,45.'],
+      valkuil: '8% is 0,08 en niet 0,8.' },
+    vraag() {
+      if (Math.random() < 0.55) {
+        const p = pick([4, 5, 8, 12, 15, 23, 25, 33, 36, 42, 64, 78, 85]); const n = randInt(3, 95) * 10;
+        const ans = shift(dec(String(p * n)), -2);
+        return { soort: 'getal', tekst: `Bereken ${p}% van ${n}.`, p, n, antwoord: ans, toon: fmt(ans) };
+      }
+      const p = pick([8, 10, 15, 20, 25, 35, 40]); let c; do { c = randInt(199, 9999); } while (c % 100 === 0 || (c * p) % 100 === 0);
+      const k = Math.round(c * p / 100);
+      const ding = pick(['een spijkerbroek', 'een computerspel', 'een paar sneakers', 'een hoodie']);
+      return { soort: 'getal', geld: true, tekst: `Je krijgt ${p}% korting op ${ding} van ${euro(c)}. Hoeveel euro korting krijg je?`, p, c, antwoord: { digits: BigInt(k), scale: 2 }, toon: fmt({ digits: BigInt(k), scale: 2 }, 2) };
+    },
+    controleer(v, invoer) {
+      const p = parseInput(invoer);
+      if (!p) return { leeg: true };
+      const goed = same(p.value, v.antwoord);
+      if (goed && v.geld && p.decimals !== 2) return { goed: false, fout: 'nul', uitleg: `Een geldbedrag schrijf je met twee decimalen: €${v.toon}.` };
+      if (goed) return { goed: true };
+      if (v.geld && same(p.value, shift(dec(String(v.c * v.p)), -4))) return { goed: false, fout: 'centen', uitleg: 'Je berekening klopt, maar geldbedragen rond je af op centen (twee decimalen).' };
+      for (const s of [2, 1, -1]) if (same(p.value, shift(v.antwoord, s))) return { goed: false, fout: 'factor', uitleg: `${v.p}% is het ${v.p}/100 deel. Schrijf ${v.p}% als ${pct(v.p)}.` };
+      return { goed: false, fout: 'anders', uitleg: `Reken: ${pct(v.p)} · ${v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : v.n}.` };
+    },
+    uitwerking(v) {
+      const getal = v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : String(v.n);
+      const exact = v.geld ? fmt(shift(dec(String(v.c * v.p)), -4)) : v.toon;
+      return { vis: { type: 'titel', items: [{ groot: `${v.p}% = ${pct(v.p)}`, klein: 'het honderdste deel' }, { groot: `${pct(v.p)} · ${getal}`, klein: 'vermenigvuldig' }, { groot: v.geld ? `≈ €${v.toon}` : `= ${v.toon}`, klein: v.geld ? 'afgerond op centen' : 'het antwoord' }] },
+        stappen: [`${v.p}% is het ${v.p}/100 deel, dus ${pct(v.p)}.`, `${pct(v.p)} · ${getal} = ${exact}`, v.geld ? `Geldbedragen rond je af op centen: ≈ €${v.toon}.` : `${v.p}% van ${getal} is ${v.toon}.`] };
+    }
+  };
+
+  const PCT_SIT = [
+    [20, 34, (d, g) => ({ tekst: `In een klas zitten ${g} leerlingen. ${d} van hen hebben een voldoende. Hoeveel procent is dat?`, veel: 'leerlingen', een: 'leerling' })],
+    [40, 80, (d, g) => ({ tekst: `Een bus heeft ${g} zitplaatsen. ${d} zitplaatsen zijn bezet. Welk percentage van de zitplaatsen is bezet?`, veel: 'zitplaatsen', een: 'zitplaats' })],
+    [120, 650, (d, g) => ({ tekst: `Een voetbalclub heeft ${g} leden. ${d} leden spelen in de jeugd. Hoeveel procent is dat?`, veel: 'leden', een: 'lid' })],
+    [400, 1600, (d, g) => ({ tekst: `Op een school zitten ${g} leerlingen. ${d} van hen komen op de fiets. Hoeveel procent is dat?`, veel: 'leerlingen', een: 'leerling' })]
+  ];
+  function pctVraag() {
+    const [lo, hi, maak] = pick(PCT_SIT);
+    let g; let d; do { g = randInt(lo, hi); d = randInt(Math.ceil(g * 0.08), g - 1); } while ((d * 1000) % g === 0);
+    const sit = maak(d, g); const ans = rond1(d, g);
+    return { soort: 'getal', ...sit, d, g, antwoord: num(ans, 1), toon: fmt(num(ans, 1), 1), decimals: 1 };
+  }
+  function pctCheck(v, invoer) {
+    const p = parseInput(invoer);
+    if (!p) return { leeg: true };
+    const goed = same(p.value, v.antwoord);
+    if (goed && p.decimals !== 1) return { goed: false, fout: 'afronden', uitleg: `Procenten rond je af op één decimaal: ${v.toon}%.` };
+    if (goed) return { goed: true };
+    if (Math.abs(Number(fmt(p.value).replace(/ /g, '').replace(',', '.')) - v.d / v.g * 100) < 0.6) return { goed: false, fout: 'afronden', uitleg: `Bijna! Procenten rond je af op één decimaal: ${v.toon}%.` };
+    if (same(p.value, num(rond1(v.g, v.d), 1))) return { goed: false, fout: 'omgedraaid', uitleg: `Je hebt het omgedraaid. Het deel (${v.d}) deel je door het geheel (${v.g}).` };
+    if (Math.abs(Number(fmt(p.value).replace(/ /g, '').replace(',', '.')) - v.d / v.g) < 0.01) return { goed: false, fout: 'maal100', uitleg: 'Vergeet niet keer 100%: dan krijg je het percentage.' };
+    return { goed: false, fout: 'anders', uitleg: `Reken: ${v.d} : ${v.g} · 100%.` };
+  }
+  GAMES.procentberekenen = {
+    titel: 'Percentage-peiler', icoon: '📊', leerdoel: 'Percentages berekenen',
+    uitleg: { titel: 'Hoeveel procent is het?', stappen: ['Het geheel is 100%.', 'Reken deel : geheel · 100%. 18 van de 26 leerlingen: 18 : 26 · 100% = 69,23…', 'Afspraak: rond procenten af op één decimaal. Dus ongeveer 69,2%.'],
+      valkuil: '26% ván 105 is iets anders dan 26 van 105. Lees goed wat er gevraagd wordt.' },
+    vraag: pctVraag, controleer: pctCheck,
+    uitwerking(v) {
+      return { vis: { type: 'titel', items: [{ groot: `${v.d} : ${v.g} · 100%`, klein: 'deel : geheel · 100%' }, { groot: `= ${trunc(v.d * 100, v.g)}%`, klein: 'met de rekenmachine' }, { groot: `≈ ${v.toon}%`, klein: 'op één decimaal' }] },
+        stappen: [`Het geheel (${v.g} ${v.veel}) is 100%.`, `${v.d} : ${v.g} · 100% = ${trunc(v.d * 100, v.g)}%`, `Procenten rond je af op één decimaal: ≈ ${v.toon}%.`] };
+    }
+  };
+  GAMES.percentagetabel = {
+    titel: 'Percentage-peiler', icoon: '📊', leerdoel: 'Percentages berekenen',
+    uitleg: { titel: 'Percentage berekenen met een verhoudingstabel', stappen: ['Zet 100% linksboven en het geheel eronder.', 'Ga eerst naar 1: deel door het geheel. Daarna keer het deel.', 'Bovenin krijg je de berekening 100 : geheel · deel. Rond procenten af op één decimaal.'],
+      valkuil: 'Procenten rond je af op één decimaal: 93,65… wordt 93,7%.' },
+    vraag: pctVraag, controleer: pctCheck,
+    uitwerking(v) {
+      return { vis: vt([{ boven: '100%', onder: `${v.g} ${v.veel}` }, { boven: '', onder: `1 ${v.een}` }, { boven: { t: `${v.toon}%`, nieuw: true }, onder: `${v.d} ${v.veel}` }],
+        [{ van: 0, naar: 1, tekst: `: ${v.g}`, kant: 'onder' }, { van: 1, naar: 2, tekst: `· ${v.d}`, kant: 'onder' }], { som: `100 : ${v.g} · ${v.d} = ${trunc(v.d * 100, v.g)}`, breed: 150 }),
+        stappen: [`Bij 100% horen ${v.g} ${v.veel}. Ga eerst naar 1 ${v.een}: delen door ${v.g}.`, `Dan naar ${v.d} ${v.veel}: keer ${v.d}. Bovenin: 100 : ${v.g} · ${v.d} = ${trunc(v.d * 100, v.g)}`, `Procenten rond je af op één decimaal: ≈ ${v.toon}%.`] };
+    }
+  };
+
+  GAMES.procenttabel = {
+    titel: 'Procentpuls', icoon: '💯', leerdoel: 'Rekenen met procenten',
+    uitleg: { titel: 'Rekenen met procenten in een verhoudingstabel', stappen: ['Procent betekent van de 100. Zet 100% linksboven en het geheel eronder.', 'Je kunt niet in één keer van 100% naar 43%: ga eerst naar 1% (delen door 100), dan keer 43.', 'Onderin krijg je de berekening 365 : 100 · 43. Rond af zoals de situatie vraagt.'],
+      valkuil: 'Gaat het om mensen? Rond af op een heel getal. Gaat het om geld? Op twee decimalen.' },
+    vraag() {
+      if (Math.random() < 0.6) {
+        const p = randInt(5, 95); let n; do { n = randInt(120, 950); } while ((n * p) % 100 === 0);
+        const sit = pick([['leerlingen', 'In de brugklas zitten', 'kiezen voor keuze-uur creatief'], ['zitplaatsen', 'Een theater heeft', 'zijn bezet'], ['bomen', 'Aan een laan staan', 'hebben een ziekte'], ['leden', 'Een sportclub heeft', 'is jonger dan 12 jaar']]);
+        const ans = Math.round(n * p / 100);
+        return { soort: 'getal', tekst: `${sit[1]} ${n} ${sit[0]}. ${p}% daarvan ${sit[2]}. Hoeveel ${sit[0]} zijn dat?`, p, n, ding: sit[0], antwoord: dec(String(ans)), toon: String(ans) };
+      }
+      const p = pick([7, 15, 25, 35, 40]); let c; do { c = randInt(1999, 14999); } while ((c * p) % 100 === 0);
+      const k = Math.round(c * p / 100);
+      return { soort: 'getal', geld: true, tekst: `Je krijgt ${p}% korting op een horloge van ${euro(c)}. Hoeveel euro korting krijg je?`, p, c, antwoord: { digits: BigInt(k), scale: 2 }, toon: fmt({ digits: BigInt(k), scale: 2 }, 2) };
+    },
+    controleer(v, invoer) {
+      const p = parseInput(invoer);
+      if (!p) return { leeg: true };
+      const goed = same(p.value, v.antwoord);
+      if (goed && v.geld && p.decimals !== 2) return { goed: false, fout: 'nul', uitleg: `Een geldbedrag schrijf je met twee decimalen: €${v.toon}.` };
+      if (goed) return { goed: true };
+      const exact = v.geld ? shift(dec(String(v.c * v.p)), -4) : shift(dec(String(v.n * v.p)), -2);
+      if (same(p.value, exact)) return { goed: false, fout: 'heel', uitleg: v.geld ? 'Geldbedragen rond je af op twee decimalen.' : `Het gaat om ${v.ding}: rond af op een heel getal.` };
+      return { goed: false, fout: 'anders', uitleg: `Zet 100% linksboven, ga via 1% naar ${v.p}%: ${v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : v.n} : 100 · ${v.p}.` };
+    },
+    uitwerking(v) {
+      const g = v.geld ? '€' + fmt({ digits: BigInt(v.c), scale: 2 }, 2) : `${v.n} ${v.ding}`;
+      const exact = v.geld ? fmt(shift(dec(String(v.c * v.p)), -4)) : fmt(shift(dec(String(v.n * v.p)), -2));
+      return { vis: vt([{ boven: '100%', onder: g }, { boven: '1%', onder: '' }, { boven: `${v.p}%`, onder: { t: v.geld ? '€' + v.toon : `${v.toon}`, nieuw: true } }],
+        [{ van: 0, naar: 1, tekst: ': 100', kant: 'boven' }, { van: 1, naar: 2, tekst: `· ${v.p}`, kant: 'boven' }, { van: 0, naar: 1, tekst: ': 100', kant: 'onder' }, { van: 1, naar: 2, tekst: `· ${v.p}`, kant: 'onder' }], { som: `${v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : v.n} : 100 · ${v.p} = ${exact}`, breed: 150 }),
+        stappen: [`Zet 100% linksboven en ${g} eronder.`, `Ga via 1% (: 100) naar ${v.p}% (· ${v.p}): ${v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : v.n} : 100 · ${v.p} = ${exact}`, v.geld ? `Op centen afgerond: €${v.toon}.` : `${v.toon} ${v.ding}.`] };
+    }
+  };
+
+  const VH_SIT = [['leerlingen', 'zakken chips'], ['gram bloem', 'gram rozijnen'], ['gram rijst', 'ml water'], ['personen', 'pizza’s'], ['km', 'minuten fietsen']];
+  GAMES.verhouding = {
+    titel: 'Tabeltovenaar', icoon: '⚖️', leerdoel: 'Verhoudingen',
+    uitleg: { titel: 'Verhouding en verhoudingstabel', stappen: ['In een verhoudingstabel vermenigvuldig je boven en onder met hetzelfde getal, of je deelt boven en onder door hetzelfde getal.', 'Kun je niet in één keer? Neem een handige tussenstap.', 'Afspraak: vereenvoudig verhoudingen zo ver mogelijk. 72 : 64 = 9 : 8.'],
+      valkuil: 'Wat je boven doet, doe je ook onder.' },
+    vraag() {
+      if (Math.random() < 0.35) {
+        let x; let y; do { x = randInt(2, 12); y = randInt(2, 12); } while (x === y || ggd(x, y) !== 1);
+        const g = randInt(2, 9);
+        return { soort: 'verhouding', tekst: `Schrijf de verhouding ${x * g} : ${y * g} zo eenvoudig mogelijk.`, x, y, g, antwoord: `${x} : ${y}`, toon: `${x} : ${y}` };
+      }
+      const [boven, onder] = pick(VH_SIT); const g = pick([2, 3, 4, 5]); let x; let y; let m;
+      do { x = randInt(1, 12) * (boven.startsWith('gram') ? 50 : 1); y = randInt(1, 12) * (onder.startsWith('gram') || onder.startsWith('ml') ? 25 : 1); m = randInt(2, 9); } while (m === g || x === y);
+      return { soort: 'getal', tekst: `Bij ${x * g} ${boven} horen ${y * g} ${onder}. Hoeveel ${onder} horen bij ${x * m} ${boven}?`, boven, onder, x, y, g, m, antwoord: dec(String(y * m)), toon: String(y * m) };
+    },
+    controleer(v, invoer) {
+      if (v.soort === 'verhouding') {
+        const mt = String(invoer).match(/^\s*(\d+)\s*:\s*(\d+)\s*$/);
+        if (!mt) return { leeg: true, melding: 'Typ een verhouding, bijvoorbeeld 3 : 4.' };
+        const a = Number(mt[1]); const b = Number(mt[2]);
+        if (a === v.x && b === v.y) return { goed: true };
+        if (a * v.y === b * v.x) return { goed: false, fout: 'vereenvoudig', uitleg: 'Dezelfde verhouding, maar nog niet zo eenvoudig mogelijk. Deel beide getallen door hetzelfde getal.' };
+        return { goed: false, fout: 'anders', uitleg: `Zoek het grootste getal waardoor ${v.x * v.g} en ${v.y * v.g} allebei deelbaar zijn.` };
+      }
+      const p = parseInput(invoer);
+      if (!p) return { leeg: true };
+      if (same(p.value, v.antwoord)) return { goed: true };
+      return { goed: false, fout: 'tabel', uitleg: 'Maak een verhoudingstabel en doe boven en onder hetzelfde.' };
+    },
+    uitwerking(v) {
+      if (v.soort === 'verhouding') return { vis: { type: 'titel', items: [{ groot: `${v.x * v.g} : ${v.y * v.g}` }, { groot: `: ${v.g}`, klein: 'beide delen door' }, { groot: `${v.x} : ${v.y}`, klein: 'zo eenvoudig mogelijk' }] },
+        stappen: [`${v.x * v.g} en ${v.y * v.g} zijn allebei deelbaar door ${v.g}.`, `${v.x * v.g} : ${v.g} = ${v.x} en ${v.y * v.g} : ${v.g} = ${v.y}.`, `De verhouding is ${v.x} : ${v.y}.`] };
+      return { vis: vt([{ boven: `${v.x * v.g}`, onder: `${v.y * v.g}` }, { boven: `${v.x}`, onder: { t: `${v.y}`, nieuw: true } }, { boven: `${v.x * v.m}`, onder: { t: `${v.y * v.m}`, nieuw: true } }],
+        [{ van: 0, naar: 1, tekst: `: ${v.g}`, kant: 'boven' }, { van: 1, naar: 2, tekst: `· ${v.m}`, kant: 'boven' }, { van: 0, naar: 1, tekst: `: ${v.g}`, kant: 'onder' }, { van: 1, naar: 2, tekst: `· ${v.m}`, kant: 'onder' }], { rijen: [v.boven, v.onder] }),
+        stappen: [`Tussenstap: deel boven en onder door ${v.g}: ${v.x} ${v.boven} hoort bij ${v.y} ${v.onder}.`, `Vermenigvuldig boven en onder met ${v.m}.`, `Bij ${v.x * v.m} ${v.boven} horen ${v.toon} ${v.onder}.`] };
+    }
+  };
+
+  GAMES.evenredig = {
+    titel: 'Recht of krom?', icoon: '🔁', leerdoel: '(Omgekeerd) evenredig',
+    uitleg: { titel: 'Evenredig en omgekeerd evenredig', stappen: ['Evenredig: de ene hoeveelheid keer 2, dan de andere ook keer 2. Er hoort een verhoudingstabel bij; de grafiek is een rechte lijn door (0, 0).', 'Omgekeerd evenredig: de ene keer 2, dan de andere gedeeld door 2. Het product is steeds hetzelfde.', '4 glazenwassers doen 20 uur: samen 4 · 20 = 80 uur werk. 8 glazenwassers doen er 80 : 8 = 10 uur over.'],
+      valkuil: 'Meer werkers betekent korter werken, niet langer.' },
+    vraag() {
+      const r = Math.random();
+      if (r < 0.35) {
+        const u = pick([2, 4, 5, 8]); const per = pick([4, 5, 6, 7.5, 8, 9]); const t = pick([3, 6, 10, 12, 15].filter((x) => x !== u));
+        const e = u * per; const ans = t * per;
+        return { soort: 'getal', sub: 'even', tekst: `Eline werkt ${u} uur en verdient daarmee €${d1(e)}. Het bedrag is evenredig met de tijd. Hoeveel verdient ze in ${t} uur?`, u, e, t, antwoord: dec(String(ans)), toon: d1(ans) };
+      }
+      if (r < 0.7) {
+        const w = pick([2, 3, 4, 6]); const h = pick([6, 8, 10, 12, 15, 20]); const P = w * h;
+        const opties = [1, 2, 3, 4, 5, 6, 8, 10, 12].filter((x) => x !== w && P % x === 0); const w2 = pick(opties);
+        const sit = pick([['glazenwassers', 'uur over het wassen van de ramen'], ['oogstmachines', 'uur over het oogsten van een akker'], ['vulmachines', 'minuten over het vullen van de flessen']]);
+        return { soort: 'getal', sub: 'omgekeerd', tekst: `${w} ${sit[0]} doen ${h} ${sit[1]}. Hoelang doen ${w2} ${sit[0]} erover?`, w, h, w2, sit, antwoord: dec(String(P / w2)), toon: String(P / w2) };
+      }
+      const soort = pick(['evenredig', 'omgekeerd evenredig', 'geen van beide']);
+      const xs = pick([[1, 2, 4, 8], [2, 4, 6, 12], [3, 6, 9, 18], [5, 10, 20, 40]]);
+      const c = soort === 'omgekeerd evenredig' ? pick([72, 120, 144, 360]) : pick([2, 3, 4, 5]);
+      const ys = xs.map((x) => (soort === 'evenredig' ? x * c : soort === 'omgekeerd evenredig' ? c / x : x + c + 1));
+      return { soort: 'keuze', tekst: 'Is dit evenredig, omgekeerd evenredig of geen van beide?', vis: vt(xs.map((x, i) => ({ boven: String(x), onder: d1(ys[i]) })), [], { breed: 90 }),
+        opties: ['evenredig', 'omgekeerd evenredig', 'geen van beide'], antwoord: soort, toon: soort, xs, ys, c,
+        uitleg: soort === 'evenredig' ? `Boven keer 2, onder ook keer 2: evenredig (onder steeds ${c} keer zo groot).` : soort === 'omgekeerd evenredig' ? `Boven keer 2, onder gedeeld door 2. Het product is steeds ${c}: omgekeerd evenredig.` : 'Boven keer 2, maar onder niet keer 2 en niet gedeeld door 2. Het product is ook niet steeds gelijk: geen van beide.' };
+    },
+    controleer(v, invoer) {
+      if (v.soort === 'keuze') return keuzeCheck(v, invoer);
+      const p = parseInput(invoer);
+      if (!p) return { leeg: true };
+      if (same(p.value, v.antwoord)) return { goed: true };
+      if (v.sub === 'omgekeerd' && same(p.value, num(v.h * v.w2 / v.w, 2))) return { goed: false, fout: 'richting', uitleg: 'Meer werkers zijn juist sneller klaar. Dit is omgekeerd evenredig: reken eerst het product uit.' };
+      return { goed: false, fout: 'anders', uitleg: v.sub === 'even' ? 'Maak een verhoudingstabel: reken eerst uit wat ze in 1 uur verdient.' : 'Reken het product uit en deel door het nieuwe aantal.' };
+    },
+    uitwerking(v) {
+      if (v.soort === 'keuze') return { vis: v.vis, stappen: [v.uitleg] };
+      if (v.sub === 'even') return { vis: vt([{ boven: `${v.u} uur`, onder: `€${d1(v.e)}` }, { boven: '1 uur', onder: { t: `€${d1(v.e / v.u)}`, nieuw: true } }, { boven: `${v.t} uur`, onder: { t: `€${v.toon}`, nieuw: true } }],
+        [{ van: 0, naar: 1, tekst: `: ${v.u}`, kant: 'boven' }, { van: 1, naar: 2, tekst: `· ${v.t}`, kant: 'boven' }, { van: 0, naar: 1, tekst: `: ${v.u}`, kant: 'onder' }, { van: 1, naar: 2, tekst: `· ${v.t}`, kant: 'onder' }]),
+        stappen: ['Evenredig: maak een verhoudingstabel.', `In 1 uur verdient ze €${d1(v.e)} : ${v.u} = €${d1(v.e / v.u)}.`, `In ${v.t} uur: €${d1(v.e / v.u)} · ${v.t} = €${v.toon}.`] };
+      const P = v.w * v.h;
+      return { vis: { type: 'titel', items: [{ groot: `${v.w} · ${v.h} = ${P}`, klein: 'het product: de hele klus' }, { groot: `${P} : ${v.w2} = ${v.toon}`, klein: `met ${v.w2} ${v.sit[0]}` }] },
+        stappen: [`Omgekeerd evenredig: het product blijft gelijk. ${v.w} · ${v.h} = ${P}.`, `${P} : ${v.w2} = ${v.toon}.`, `${v.w2} ${v.sit[0]} doen er ${v.toon} over.`] };
+    }
+  };
+
+  GAMES.prijstabel = {
+    titel: 'Prijzenpiraat', icoon: '🏷️', leerdoel: 'Verhoudingstabel',
+    uitleg: { titel: 'Prijzen berekenen met een verhoudingstabel', stappen: ['Zet wat je weet linksboven: 4 komkommers, met €3,60 eronder.', 'Bedenk een handige tussenstap, bijvoorbeeld 2 komkommers: boven en onder delen door 2.', 'Dan boven en onder keer 3: 6 komkommers kosten €5,40.'],
+      valkuil: 'Het gaat over geld: schrijf 1,8 als €1,80.' },
+    vraag() {
+      const ding = pick(['komkommers', 'pennen', 'appels', 'kiwi’s', 'schriften', 'broodjes']);
+      const x = pick([1, 1, 2]); const g = pick([2, 3, 4, 5]); let m; do { m = randInt(2, 9); } while (m === g);
+      const q = randInt(8, 60) * 5 * (x === 1 ? 1 : 2);
+      return { soort: 'getal', tekst: `${x * g} ${ding} kosten ${euro(q * g)}. Hoeveel betaal je voor ${x * m} ${ding}?`, ding, x, g, m, q, antwoord: { digits: BigInt(q * m), scale: 2 }, toon: fmt({ digits: BigInt(q * m), scale: 2 }, 2) };
+    },
+    controleer(v, invoer) {
+      const p = parseInput(invoer);
+      if (!p) return { leeg: true };
+      const goed = same(p.value, v.antwoord);
+      if (goed && p.decimals !== 2) return { goed: false, fout: 'nul', uitleg: `Het gaat over geld: schrijf €${v.toon}.` };
+      if (goed) return { goed: true };
+      return { goed: false, fout: 'tabel', uitleg: `Neem een tussenstap: eerst ${v.x} ${v.x === 1 ? v.ding.replace(/s$|’s$/, '') : v.ding} (delen door ${v.g}), daarna keer ${v.m}.` };
+    },
+    uitwerking(v) {
+      return { vis: vt([{ boven: `${v.x * v.g} ${v.ding}`, onder: euro(v.q * v.g) }, { boven: `${v.x}`, onder: { t: euro(v.q), nieuw: true } }, { boven: `${v.x * v.m} ${v.ding}`, onder: { t: euro(v.q * v.m), nieuw: true } }],
+        [{ van: 0, naar: 1, tekst: `: ${v.g}`, kant: 'boven' }, { van: 1, naar: 2, tekst: `· ${v.m}`, kant: 'boven' }, { van: 0, naar: 1, tekst: `: ${v.g}`, kant: 'onder' }, { van: 1, naar: 2, tekst: `· ${v.m}`, kant: 'onder' }], { breed: 150 }),
+        stappen: [`Tussenstap: ${v.x} kost ${euro(v.q * v.g)} : ${v.g} = ${euro(v.q)}.`, `Daarna keer ${v.m}: ${euro(v.q)} · ${v.m} = ${euro(v.q * v.m)}.`, `${v.x * v.m} ${v.ding} kosten ${euro(v.q * v.m)}.`] };
+    }
+  };
+
+  const WEL_NIET = [['het aantal broodjes', 'de prijs', true], ['het aantal broodjes', 'de afbaktijd in de oven', false], ['het aantal personen', 'de hoeveelheid macaroni', true], ['de hoeveelheid macaroni', 'de kooktijd', false],
+    ['het aantal liter benzine', 'de prijs', true], ['je leeftijd', 'je lengte', false], ['het aantal bioscoopkaartjes', 'de prijs', true], ['het aantal spelers', 'de speelduur van een voetbalwedstrijd', false], ['het aantal personen', 'de hoeveelheid rijst', true], ['de hoeveelheid rijst', 'de kooktijd', false]];
+  GAMES.voordeligst = {
+    titel: 'Slimme shopper', icoon: '🛒', leerdoel: 'Prijzen vergelijken',
+    uitleg: { titel: 'Prijzen vergelijken en verhouding of niet', stappen: ['Je kunt prijzen alleen eerlijk vergelijken als je ze omrekent naar dezelfde hoeveelheid, bijvoorbeeld 10 stuks.', 'Maak per artikel een verhoudingstabel met twee kolommen.', 'Er is een verhouding als bij twee keer zoveel ook twee keer zoveel hoort. De afbaktijd van 6 broodjes is niet twee keer zo lang: geen verhouding.'],
+      valkuil: 'De goedkoopste pot is niet altijd het voordeligst.' },
+    vraag() {
+      if (Math.random() < 0.35) {
+        const [a, b, wel] = pick(WEL_NIET);
+        return { soort: 'keuze', tekst: `Is er een verhouding tussen ${a} en ${b}?`, opties: ['wel een verhouding', 'geen verhouding'], antwoord: wel ? 'wel een verhouding' : 'geen verhouding', toon: wel ? 'wel een verhouding' : 'geen verhouding',
+          uitleg: wel ? `Bij twee keer zoveel hoort ook twee keer zo veel: er is een verhouding tussen ${a} en ${b}.` : `Bij twee keer zoveel wordt ${b} niet twee keer zo groot: geen verhouding.` };
+      }
+      const winkels = shuffle(['Van Gorp', 'Van Leeuwen', 'Smits', 'De Vries']).slice(0, 3);
+      let per; do { per = winkels.map(() => randInt(90, 130)); } while (new Set(per).size < 3);
+      const aantallen = shuffle([50, 60, 70, 80, 100, 120]).slice(0, 3);
+      const aanbod = winkels.map((w, i) => ({ w, n: aantallen[i], prijs: per[i] * aantallen[i] / 10, per10: per[i] }));
+      const best = aanbod.reduce((a, b) => (b.per10 < a.per10 ? b : a));
+      return { soort: 'keuze', sub: 'prijs', tekst: 'Bij welke drogisterij zijn de vitaminetabletten in verhouding het voordeligst?', vis: { type: 'titel', items: aanbod.map((a) => ({ groot: euro(a.prijs), klein: `${a.w}: pot van ${a.n} stuks` })) },
+        opties: aanbod.map((a) => a.w), antwoord: best.w, toon: best.w, aanbod, uitleg: 'Reken alle prijzen om naar dezelfde hoeveelheid, bijvoorbeeld 10 tabletten.' };
+    },
+    controleer: keuzeCheck,
+    uitwerking(v) {
+      if (!v.sub) return { vis: null, stappen: [v.uitleg] };
+      return { vis: { type: 'titel', items: v.aanbod.map((a) => ({ groot: euro(a.per10), klein: `${a.w}: 10 tabletten` })) },
+        stappen: ['Reken om naar 10 tabletten: deel de prijs door het aantal tientallen.', ...v.aanbod.map((a) => `${a.w}: ${euro(a.prijs)} : ${a.n / 10} = ${euro(a.per10)} per 10 tabletten`), `Bij ${v.toon} zijn de tabletten in verhouding het voordeligst.`] };
+    }
+  };
+
+  // expertlevels §4.4 en §4.5
+  GAMES.expert44hv = expert('Expertlevel 4.4', ['Puzzels met procenten.', 'Schrijf op wat het geheel is (100%) en wat het deel is.', 'Rekenmachine mag.'], () => {
+    const soort = pick(['nieuweprijs', 'julia', 'land', 'onvoldoende']);
+    if (soort === 'nieuweprijs') { const p = pick([15, 20, 25, 30, 35]); let c; do { c = randInt(1999, 8999); } while ((c * p) % 100 === 0); const k = Math.round(c * p / 100); const nieuw = c - k;
+      return { soort: 'getal', tekst: `Een spel kost ${euro(c)}. Je krijgt ${p}% korting. Wat is de nieuwe prijs?`, antwoord: { digits: BigInt(nieuw), scale: 2 }, toon: fmt({ digits: BigInt(nieuw), scale: 2 }, 2), uitleg: `Korting: ${pct(p)} · ${fmt({ digits: BigInt(c), scale: 2 }, 2)} ≈ ${euro(k)}. Nieuwe prijs: ${euro(c)} − ${euro(k)} = ${euro(nieuw)}.` }; }
+    if (soort === 'julia') { const p1 = pick([40, 45, 50, 55, 60, 65]); const h1 = 20 * p1 / 100; const r = randInt(1, 5); const h2 = h1 + r;
+      return { soort: 'getal', tekst: `Julia neemt strafworpen. Van 20 pogingen gooit ze ${p1}% raak. Na vijf pogingen meer is haar scoringspercentage ${h2 * 4}%. Hoeveel van de laatste vijf pogingen waren raak?`, antwoord: dec(String(r)), toon: String(r), uitleg: `Eerst ${p1}% van 20 = ${h1} raak. Daarna ${h2 * 4}% van 25 = ${h2} raak. ${h2} − ${h1} = ${r}.` }; }
+    if (soort === 'land') { const w = pick([70.8, 71.2, 69.5]); const ans = Math.round(510 * (100 - w) * 10) / 1000;
+      return { soort: 'getal', tekst: `De aarde heeft een oppervlakte van 510 miljoen km². ${d1(w)}% bestaat uit water. Hoeveel miljoen km² is land?`, antwoord: num(ans, 3), toon: d1(ans, 3), uitleg: `Land is ${d1(100 - w)}% van 510 miljoen km²: ${d1((100 - w) / 100, 3)} · 510 = ${d1(ans, 3)} miljoen km².` }; }
+    const g = randInt(24, 32); const o = randInt(2, 4); const ans = rond1(o, g);
+    return { soort: 'getal', tekst: `Bij een toets kregen ${o} van de ${g} leerlingen een onvoldoende. Hoeveel procent is dat? Rond af op één decimaal.`, antwoord: num(ans, 1), toon: fmt(num(ans, 1), 1), uitleg: `${o} : ${g} · 100% ≈ ${fmt(num(ans, 1), 1)}%.` };
+  });
+  GAMES.expert45hv = expert('Expertlevel 4.5', ['Puzzels met verhoudingen.', 'Bij a : b : c tel je de delen op: dat is het totaal aantal delen.', 'Bij omgekeerd evenredig blijft het product gelijk.'], () => {
+    const soort = pick(['fruit', 'kiwi', 'machines']);
+    if (soort === 'fruit') { const [a, b, c] = pick([[6, 2, 1], [5, 3, 2], [4, 3, 1], [3, 2, 1]]); const S = a + b + c; const k = randInt(2, 8);
+      return { soort: 'getal', tekst: `Op een fruitschaal liggen appels, peren en bananen in de verhouding ${a} : ${b} : ${c}. Er zijn ${S * k} vruchten. Hoeveel appels liggen er?`, antwoord: dec(String(a * k)), toon: String(a * k), uitleg: `${a} + ${b} + ${c} = ${S} delen. ${S * k} : ${S} = ${k} vruchten per deel. Appels: ${a} · ${k} = ${a * k}.` }; }
+    if (soort === 'kiwi') { const [a, b, c] = pick([[5, 3, 1], [6, 4, 1], [7, 3, 2]]); const k = randInt(2, 5); const d = (a - b) * k;
+      return { soort: 'getal', tekst: `Appels, peren en kiwi’s liggen in de verhouding ${a} : ${b} : ${c}. Er liggen ${d} appels meer dan peren. Hoeveel kiwi’s liggen er?`, antwoord: dec(String(c * k)), toon: String(c * k), uitleg: `Het verschil is ${a} − ${b} = ${a - b} delen = ${d} vruchten, dus 1 deel = ${k}. Kiwi’s: ${c} · ${k} = ${c * k}.` }; }
+    const m = pick([4, 6]); const t = pick([24, 30, 36]); const P = m * t; const t2 = pick([P / 12, P / 8, P / 3].filter((x) => Number.isInteger(x) && x !== t));
+    return { soort: 'getal', tekst: `Met ${m} vulmachines duurt het vullen van de flessen ${t} minuten. Het vullen duurt nu ${t2} minuten. Hoeveel vulmachines worden er gebruikt?`, antwoord: dec(String(P / t2)), toon: String(P / t2), uitleg: `Omgekeerd evenredig: ${m} · ${t} = ${P}. ${P} : ${t2} = ${P / t2} machines.` };
+  });
+  GAMES.expert44mh = expert('Expertlevel 4.4', ['Lastigere verhoudingen.', 'Reken om naar dezelfde hoeveelheid voordat je vergelijkt.', 'Gebruik een verhoudingstabel met een tussenstap.'], () => {
+    const soort = pick(['recept', 'tussen', 'gram']);
+    if (soort === 'recept') { const p = pick([4, 6]); const r = pick([240, 320, 360]); const p2 = pick([3, 5, 7, 10].filter((x) => (r * x) % p === 0));
+      return { soort: 'getal', tekst: `Op een pak rijst staat: voor ${p} personen ${r} gram rijst. Hoeveel gram rijst heb je nodig voor ${p2} personen?`, antwoord: dec(String(r * p2 / p)), toon: String(r * p2 / p), uitleg: `1 persoon: ${r} : ${p} = ${r / p} gram. ${p2} personen: ${r / p} · ${p2} = ${r * p2 / p} gram.` }; }
+    if (soort === 'tussen') { const q = randInt(30, 90) * 2; const n = pick([3, 4, 6]); const n2 = pick([5, 7, 9, 10].filter((x) => x !== n));
+      return { soort: 'getal', tekst: `${n} kiwi’s kosten ${euro(q * n)}. Hoeveel kosten ${n2} kiwi’s?`, antwoord: { digits: BigInt(q * n2), scale: 2 }, toon: fmt({ digits: BigInt(q * n2), scale: 2 }, 2), uitleg: `1 kiwi: ${euro(q * n)} : ${n} = ${euro(q)}. ${n2} kiwi’s: ${euro(q)} · ${n2} = ${euro(q * n2)}.` }; }
+    const a = pick([250, 400, 500]); const b = pick([750, 1000]); const pa = randInt(12, 25) * 10; const pb = Math.round(pa * b / a / 10) * 10 + pick([-30, 30]);
+    const ca = pa * 100 / a; const cb = pb * 100 / b; const ans = ca < cb ? `${a} gram` : `${b} gram`;
+    return { soort: 'keuze', tekst: `Een zak van ${a} gram kost ${euro(pa)}, een zak van ${b} gram kost ${euro(pb)}. Welke zak is in verhouding het voordeligst?`, opties: [`${a} gram`, `${b} gram`], antwoord: ans, toon: ans, uitleg: `Reken om naar 100 gram: ${euro(Math.round(ca))} tegen ${euro(Math.round(cb))}. De zak van ${ans} is voordeliger.`, controleer: keuzeCheck };
+  });
+  GAMES.expert45mh = expert('Expertlevel 4.5', ['Lastigere procentsommen.', 'Gebruik een verhoudingstabel met 100% linksboven.', 'Let op: 150% meer is iets anders dan 150%.'], () => {
+    const soort = pick(['meer', 'nietbezet', 'nieuweprijs']);
+    if (soort === 'meer') { const n = randInt(12, 40) * 20; const p = pick([50, 150, 25, 75]);
+      return { soort: 'getal', tekst: `Een webwinkel had ${n} bestellingen per week. Een jaar later was dat ${p}% meer. Hoeveel bestellingen méér waren dat per week?`, antwoord: dec(String(n * p / 100)), toon: String(n * p / 100), uitleg: `${p}% van ${n}: ${n} : 100 · ${p} = ${n * p / 100}.` }; }
+    if (soort === 'nietbezet') { const n = randInt(5000, 9000); const p = pick([2, 3, 4, 6]); const niet = Math.round(n * p / 100);
+      return { soort: 'getal', tekst: `Een stadion heeft ${nr(n)} zitplaatsen. Bij een wedstrijd is ${p}% van de plaatsen niet bezet. Hoeveel plaatsen zijn er wél bezet?`, antwoord: dec(String(n - niet)), toon: nr(n - niet), uitleg: `Niet bezet: ${n} : 100 · ${p} ≈ ${niet}. Bezet: ${nr(n)} − ${niet} = ${nr(n - niet)}.` }; }
+    const p = pick([20, 25, 35]); let c; do { c = randInt(1999, 7999); } while ((c * p) % 100 === 0); const k = Math.round(c * p / 100);
+    return { soort: 'getal', tekst: `Een horloge kost ${euro(c)}. Je krijgt ${p}% korting. Hoeveel betaal je nog?`, antwoord: { digits: BigInt(c - k), scale: 2 }, toon: fmt({ digits: BigInt(c - k), scale: 2 }, 2), uitleg: `Korting: ${fmt({ digits: BigInt(c), scale: 2 }, 2)} : 100 · ${p} ≈ ${euro(k)}. Je betaalt ${euro(c)} − ${euro(k)} = ${euro(c - k)}.` };
+  });
+
+
+  // ---------- uitlegfilms §4.4 en §4.5 ----------
+  GAMES.procentvan.film = [
+    { kop: 'Theorie A · Percentages', vis: { type: 'titel', items: [{ groot: '26 van de 100', klein: '= 26%' }, { groot: '80 van de 400', klein: '= 20 van de 100 = 20%' }] }, regels: [
+      { t: 'In een figuur zijn 26 van de 100 vierkantjes blauw. Je zegt: 26 procent is blauw. In plaats van 26 procent schrijf je 26%.' },
+      { t: 'In een andere figuur zijn 80 van de 400 vierkantjes groen. 80 van de 400 komt op hetzelfde neer als 20 van de 100. Dus 20% is groen.' }] },
+    { kop: '42% van 580', vis: { type: 'titel', items: [{ groot: '42% = 0,42', klein: 'het 42/100 deel' }, { groot: '0,42 · 580', klein: 'vermenigvuldig' }, { groot: '= 243,6', klein: 'het antwoord' }] }, regels: [
+      { t: '42% van een getal is het 42/100 deel ervan.' },
+      { t: 'In plaats van 42/100 kun je ook 0,42 schrijven.' },
+      { t: 'Dus 42% van 580 is 0,42 · 580 = 243,6.' }] },
+    { kop: 'Geld: rond af op centen', vis: { type: 'titel', items: [{ groot: '0,08 · 5,65', klein: '8% van €5,65' }, { groot: '= 0,452' }, { groot: '≈ €0,45', klein: '≈ is ongeveer gelijk aan' }] }, regels: [
+      { t: 'Je berekent 8% van €5,65 met 0,08 · 5,65 = 0,452.' },
+      { t: 'Geldbedragen rond je af op twee decimalen.' },
+      { t: 'Het antwoord is €0,45. Aan het teken ≈ zie je dat er is afgerond.' }] },
+    { kop: 'Voorbeeld · Korting', vis: { type: 'titel', items: [{ groot: '15% van €49,95' }, { groot: '0,15 · 49,95', klein: '= 7,4925' }, { groot: '≈ €7,49', klein: 'korting' }] }, regels: [
+      { t: 'Bij Jeans World krijg je 15% korting. Esther koopt een spijkerbroek van €49,95.' },
+      { t: 'Korting = 0,15 · 49,95 = 7,4925.' },
+      { t: 'Afgerond op centen: ongeveer €7,49 korting.' }] }
+  ];
+  GAMES.procentberekenen.film = [
+    { kop: 'Theorie B · Percentages berekenen', vis: { type: 'titel', items: [{ groot: '26 leerlingen', klein: 'is 100%' }, { groot: '1 leerling', klein: 'is 1/26 · 100%' }, { groot: '18 leerlingen', klein: 'is 18/26 · 100%' }] }, regels: [
+      { t: 'In een klas zitten 26 leerlingen. 18 van hen hebben een voldoende. Hoeveel procent is dat?' },
+      { t: '26 leerlingen is 100%. 1 leerling is dan 1/26 · 100%.' },
+      { t: '18 leerlingen is 18/26 · 100%.' }] },
+    { kop: 'Afspraak', vis: { type: 'titel', items: [{ groot: '18 : 26 · 100', klein: 'op de rekenmachine' }, { groot: '= 69,23…%' }, { groot: '≈ 69,2%', klein: 'op één decimaal' }] }, regels: [
+      { t: 'Tik in: 18 gedeeld door 26 keer 100. Je krijgt 69,23…' },
+      { t: 'Afspraak: rond procenten af op één decimaal.' },
+      { t: 'Het percentage is dus ongeveer 69,2%.' }] },
+    { kop: 'Let op het verschil', vis: { type: 'regel', regels: [{ kop: '26% ván 105', tekst: '0,26 · 105 = 27,3' }, { kop: '26 van 105', tekst: '26 : 105 · 100% ≈ 24,8%' }] }, regels: [
+      { t: 'Lees goed wat er gevraagd wordt. 26% ván 105 is 27,3.' },
+      { t: 'Maar hoeveel procent 26 van 105 is, bereken je met 26 : 105 · 100%: ongeveer 24,8%.' }] }
+  ];
+  GAMES.verhouding.film = [
+    { kop: 'Theorie A · Verhouding en verhoudingstabel', vis: vt([{ boven: '5', onder: '3' }, { boven: '20', onder: '12' }, { boven: { t: '35', s: 1 }, onder: { t: '21', s: 1 }, markeer: true }, { boven: '70', onder: '42' }, { boven: '10', onder: '6' }],
+      [{ van: 0, naar: 2, tekst: '· 7', kant: 'boven', s: 1 }, { van: 0, naar: 2, tekst: '· 7', kant: 'onder', s: 1 }], { rijen: ['leerlingen', 'zakken chips'], breed: 80 }), regels: [
+      { t: 'Voor vijf leerlingen zijn drie zakken chips nodig. Iedere leerling krijgt evenveel.' },
+      { t: 'Vermenigvuldig je in de bovenste rij met een getal, dan vermenigvuldig je in de onderste rij met hetzelfde getal.' },
+      { t: 'Je mag ook boven en onder door hetzelfde getal delen.' },
+      { t: 'De verhouding 35 : 21 is gelijk aan de verhouding 5 : 3. Je spreekt uit: vijf staat tot drie.' }] },
+    { kop: 'Afspraak · Vereenvoudigen', vis: { type: 'titel', items: [{ groot: '72 : 64' }, { groot: ': 8', klein: 'beide delen door 8' }, { groot: '9 : 8', klein: 'zo eenvoudig mogelijk' }] }, regels: [
+      { t: 'Afspraak: vereenvoudig verhoudingen zo ver mogelijk.' },
+      { t: 'De verhouding tussen 72 en 64: beide zijn deelbaar door 8.' },
+      { t: 'Dus 72 : 64 = 9 : 8.' }] }
+  ];
+  GAMES.evenredig.film = [
+    { kop: 'Theorie B · Evenredig', vis: vt([1, 2, 3, 6, 8, 12].map((u) => ({ boven: String(u), onder: String(u * 5) })), [{ van: 0, naar: 1, tekst: '· 2', kant: 'boven', s: 1 }, { van: 0, naar: 1, tekst: '· 2', kant: 'onder', s: 1 }], { rijen: ['tijd in uren', 'bedrag in euro’s'], breed: 70 }), regels: [
+      { t: 'Eline heeft een vakantiebaantje. In 8 uur verdient ze 40 euro.' },
+      { t: 'Vermenigvuldig je het aantal uren met 2, dan wordt het bedrag ook met 2 vermenigvuldigd.' },
+      { t: 'Het bedrag is evenredig met het aantal uren. Er hoort een verhoudingstabel bij.' },
+      { t: 'De grafiek is een rechte lijn door het punt nul, nul.' }] },
+    { kop: 'Theorie C · Omgekeerd evenredig', vis: vt([[4, 20], [2, 40], [8, 10], [10, 8], [5, 16], [1, 80]].map(([g, u]) => ({ boven: String(g), onder: String(u) })), [{ van: 0, naar: 2, tekst: '· 2', kant: 'boven', s: 1 }, { van: 0, naar: 2, tekst: ': 2', kant: 'onder', s: 1 }], { rijen: ['glazenwassers', 'aantal uren'], breed: 70, som: 'product steeds 4 · 20 = 80', somStap: 2 }), regels: [
+      { t: 'Vier glazenwassers doen twintig uur over de ramen van een kantoor. Dat is een klus van 4 · 20 = 80 uur.' },
+      { t: 'Twee keer zoveel glazenwassers: de klus duurt twee keer zo kort. 8 glazenwassers doen er 80 : 8 = 10 uur over.' },
+      { t: 'Het aantal uren is omgekeerd evenredig met het aantal glazenwassers. Het product is telkens hetzelfde: 80.' }] },
+    { kop: 'Voorbeeld · Oogstmachines', vis: { type: 'titel', items: [{ groot: '3 · 8 = 24', klein: 'uur werk in totaal' }, { groot: '24 : 4 = 6', klein: 'uur met 4 machines' }] }, regels: [
+      { t: 'Drie oogstmachines doen acht uur over het oogsten van een akker. Hoelang doen vier machines erover?' },
+      { t: 'Bedenk dat voor het oogsten in totaal 3 · 8 = 24 uur nodig is.' },
+      { t: 'Vier oogstmachines doen er 24 : 4 = 6 uur over.', stap: 1 }] }
+  ];
+  GAMES.prijstabel.film = [
+    { kop: 'Theorie F · Verhoudingstabel', vis: { type: 'regel', regels: [{ kop: 'boven en onder delen', tekst: 'door hetzelfde getal' }, { kop: 'boven en onder vermenigvuldigen', tekst: 'met hetzelfde getal' }] }, regels: [
+      { t: 'Met een verhoudingstabel kun je prijzen berekenen.' },
+      { t: 'In een verhoudingstabel kun je boven en onder door hetzelfde getal delen, of met hetzelfde getal vermenigvuldigen.' }] },
+    { kop: 'Voorbeeld · Prijs berekenen', vis: vt([{ boven: '4 komkommers', onder: '€3,60' }, { boven: { t: '2 komkommers', s: 1 }, onder: { t: '€1,80', s: 3, nieuw: true } }, { boven: { t: '6 komkommers', s: 1 }, onder: { t: '€5,40', s: 4, nieuw: true } }],
+      [{ van: 0, naar: 1, tekst: ': 2', kant: 'boven', s: 2 }, { van: 1, naar: 2, tekst: '· 3', kant: 'boven', s: 2 }, { van: 0, naar: 1, tekst: ': 2', kant: 'onder', s: 2 }, { van: 1, naar: 2, tekst: '· 3', kant: 'onder', s: 2 }], { breed: 150 }), regels: [
+      { t: '4 komkommers kosten €3,60. Zet 4 komkommers linksboven in de tabel en €3,60 eronder.' },
+      { t: 'Je wilt weten wat 6 komkommers kosten. Bedenk een handige tussenstap: 2 komkommers.' },
+      { t: 'Je moet eerst delen door 2 en daarna vermenigvuldigen met 3. Zet dat met bogen bij de tabel.' },
+      { t: '2 komkommers kosten €3,60 : 2 = €1,80. Het gaat over geld, dus schrijf 1,8 als 1,80.' },
+      { t: '6 komkommers kosten €1,80 · 3 = €5,40.' }] }
+  ];
+  GAMES.voordeligst.film = [
+    { kop: 'Theorie G · Prijzen vergelijken', vis: { type: 'titel', items: [{ groot: '€1,05', klein: 'Van Gorp: 100 voor €10,50' }, { groot: '€1,10', klein: 'Van Leeuwen: 70 voor €7,70' }, { groot: '€1,00', klein: 'Smits: 80 voor €8,00' }] }, regels: [
+      { t: 'Soms zoek je het voordeligste artikel. Je kunt prijzen alleen eerlijk vergelijken als je ze omrekent naar dezelfde hoeveelheid.' },
+      { t: 'Reken alle potten vitamine C om naar 10 tabletten.' },
+      { t: 'Van Gorp €1,05, Van Leeuwen €1,10, Smits €1,00. Bij Smits zijn de tabletten in verhouding het voordeligst.', stap: 2 }] },
+    { kop: 'Theorie H · Verhouding of niet', vis: { type: 'regel', regels: [{ kop: '3 broodjes €1,80 · 6 broodjes €3,60', tekst: 'wel een verhouding' }, { kop: '3 broodjes 8 minuten · 6 broodjes 8 minuten', tekst: 'geen verhouding' }] }, regels: [
+      { t: 'Voor 3 broodjes betaal je €1,80. Voor 6 broodjes betaal je twee keer zoveel: er is een verhouding.' },
+      { t: 'Het afbakken van 3 broodjes duurt 8 minuten. Het afbakken van 6 broodjes duurt ook 8 minuten.' },
+      { t: 'Er is geen verhouding tussen het aantal broodjes en de afbaktijd.' }] }
+  ];
+  GAMES.procenttabel.film = [
+    { kop: 'Theorie I · Rekenen met procenten', vis: { type: 'titel', items: [{ groot: 'cent', klein: 'betekent 100' }, { groot: 'procent', klein: 'betekent van de 100' }, { groot: '%', klein: 'het teken' }] }, regels: [
+      { t: 'In procent zit het woord cent. Cent betekent 100 en procent betekent van de 100.' },
+      { t: 'Bij het rekenen met procenten gebruik je een verhoudingstabel.' },
+      { t: 'Sommige berekeningen kun je niet in één keer maken. Je gebruikt dan een tussenstap.' }] },
+    { kop: 'Voorbeeld · 43% van 365 leerlingen', vis: vt([{ boven: '100%', onder: '365 leerlingen' }, { boven: { t: '1%', s: 1 }, onder: '' }, { boven: { t: '43%', s: 1 }, onder: { t: '157', s: 4, nieuw: true } }],
+      [{ van: 0, naar: 1, tekst: ': 100', kant: 'boven', s: 2 }, { van: 1, naar: 2, tekst: '· 43', kant: 'boven', s: 2 }, { van: 0, naar: 1, tekst: ': 100', kant: 'onder', s: 2 }, { van: 1, naar: 2, tekst: '· 43', kant: 'onder', s: 2 }], { breed: 150, som: '365 : 100 · 43 = 156,95', somStap: 3 }), regels: [
+      { t: 'In de brugklas zitten 365 leerlingen. 43% kiest voor keuze-uur creatief. Zet 100% linksboven en 365 leerlingen eronder.' },
+      { t: 'Je kunt niet in één keer van 100% naar 43%. Daarom ga je eerst naar 1%.' },
+      { t: 'Van 100% naar 1% is delen door 100. Van 1% naar 43% is vermenigvuldigen met 43.' },
+      { t: 'Onderin krijg je de berekening 365 : 100 · 43 = 156,95.' },
+      { t: 'Het gaat om leerlingen: 157 leerlingen kiezen voor creatief.' }] }
+  ];
+  GAMES.percentagetabel.film = [
+    { kop: 'Theorie J · Percentage berekenen', vis: vt([{ boven: '100%', onder: '63 zitplaatsen' }, { boven: '', onder: { t: '1 zitplaats', s: 1 } }, { boven: { t: '93,7%', s: 4, nieuw: true }, onder: { t: '59 zitplaatsen', s: 1 } }],
+      [{ van: 0, naar: 1, tekst: ': 63', kant: 'onder', s: 2 }, { van: 1, naar: 2, tekst: '· 59', kant: 'onder', s: 2 }], { breed: 160, som: '100 : 63 · 59 = 93,65…', somStap: 3 }), regels: [
+      { t: 'Een bus heeft 63 zitplaatsen. 59 zijn bezet. Welk percentage is bezet? Zet 100% linksboven en 63 zitplaatsen eronder.' },
+      { t: 'Je kunt niet in één keer van 63 naar 59 zitplaatsen. Ga eerst naar 1 zitplaats.' },
+      { t: 'Van 63 naar 1 is delen door 63. Van 1 naar 59 is vermenigvuldigen met 59.' },
+      { t: 'Bovenin krijg je de berekening 100 : 63 · 59 = 93,65…' },
+      { t: 'Procenten rond je af op één decimaal: 93,7% van de zitplaatsen is bezet.' }] }
+  ];
+
   // ---------- expertlevels (verdieping): pas open met 3 sterren op alle minigames van de wereld ----------
   const puzzel = (maak) => ({ vraag: maak });
   const getalCheck = (vraag, invoer, extra = []) => {
@@ -754,22 +1155,23 @@
     '1HV': [
       { id: '41', nr: '4.1', titel: 'Decimale getallen', wezen: 'kommakruiper', kleur: '#1aa59a', games: ['volgorde', 'komma', 'afronden'], expert: 'expert41hv' },
       { id: '43', nr: '4.3', titel: 'Rekenen in praktische situaties', wezen: 'muntmol', kleur: '#a0522d', games: ['praktisch', 'grotegetallen'], expert: 'expert43hv' },
-      { id: '44', nr: '4.4', titel: 'Procenten', wezen: 'procentpad', kleur: '#2b3fc4', games: [], binnenkort: true },
-      { id: '45', nr: '4.5', titel: 'Evenredig en omgekeerd evenredig', wezen: 'balansbok', kleur: '#8a3fd1', games: [], binnenkort: true }
+      { id: '44', nr: '4.4', titel: 'Procenten', wezen: 'procentpad', kleur: '#2b3fc4', games: ['procentvan', 'procentberekenen'], expert: 'expert44hv' },
+      { id: '45', nr: '4.5', titel: 'Evenredig en omgekeerd evenredig', wezen: 'balansbok', kleur: '#8a3fd1', games: ['verhouding', 'evenredig'], expert: 'expert45hv' }
     ],
     '1MH': [
       { id: '41', nr: '4.1', titel: 'Waarde cijfers', wezen: 'kommakruiper', kleur: '#1aa59a', games: ['cijferwaarde', 'volgorde'], expert: 'expert41mh' },
       { id: '42', nr: '4.2', titel: 'Afronden', wezen: 'rondol', kleur: '#d19a12', games: ['afrondendec', 'afrondtallen'], expert: 'expert42mh' },
       { id: '43', nr: '4.3', titel: 'Afronden in praktische situaties', wezen: 'muntmol', kleur: '#a0522d', games: ['praktisch', 'contant'], expert: 'expert43mh' },
-      { id: '44', nr: '4.4', titel: 'Verhoudingstabel', wezen: 'rijtjesrups', kleur: '#5f9e1a', games: [], binnenkort: true },
-      { id: '45', nr: '4.5', titel: 'Procenten', wezen: 'procentpad', kleur: '#2b3fc4', games: [], binnenkort: true }
+      { id: '44', nr: '4.4', titel: 'Verhoudingstabel', wezen: 'rijtjesrups', kleur: '#5f9e1a', games: ['prijstabel', 'voordeligst'], expert: 'expert44mh' },
+      { id: '45', nr: '4.5', titel: 'Procenten', wezen: 'procentpad', kleur: '#2b3fc4', games: ['procenttabel', 'percentagetabel'], expert: 'expert45mh' }
     ]
   };
   const NIVEAUS = { '1HV': '1 havo/vwo en 1 vwo', '1MH': '1 mavo/havo' };
 
   // Vaste volgorde van alle minigames (voor de bewaarcode): nieuwe games komen er altijd achteraan bij
   const SLOTS = ['1HV:41:volgorde', '1HV:41:komma', '1HV:41:afronden', '1MH:41:cijferwaarde', '1MH:41:volgorde', '1HV:41:expert41hv', '1MH:41:expert41mh',
-    '1MH:42:afrondendec', '1MH:42:afrondtallen', '1MH:42:expert42mh', '1HV:43:praktisch', '1HV:43:grotegetallen', '1HV:43:expert43hv', '1MH:43:praktisch', '1MH:43:contant', '1MH:43:expert43mh'];
+    '1MH:42:afrondendec', '1MH:42:afrondtallen', '1MH:42:expert42mh', '1HV:43:praktisch', '1HV:43:grotegetallen', '1HV:43:expert43hv', '1MH:43:praktisch', '1MH:43:contant', '1MH:43:expert43mh',
+    '1HV:44:procentvan', '1HV:44:procentberekenen', '1HV:44:expert44hv', '1HV:45:verhouding', '1HV:45:evenredig', '1HV:45:expert45hv', '1MH:44:prijstabel', '1MH:44:voordeligst', '1MH:44:expert44mh', '1MH:45:procenttabel', '1MH:45:percentagetabel', '1MH:45:expert45mh'];
 
   // Wezens van Getaleiland: elk onderwerp heeft een eigen wezen dat meegroeit (x/y = plek op de kaart in %)
   const WEZENS = {
