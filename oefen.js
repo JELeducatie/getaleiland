@@ -86,7 +86,7 @@
   const bitsOf = (value, length) => Math.max(0, Math.min(2 ** length - 1, value)).toString(2).padStart(length, '0');
   function bewaarcode() {
     const mijn = SLOTS.filter((key) => key.startsWith(state.niveau + ':'));
-    let bits = '001' + (state.niveau === '1MH' ? '1' : '0') + bitsOf(mijn.length, 6);
+    let bits = (state.niveau === '1VWO' ? '011' : '001') + (state.niveau === '1MH' ? '1' : '0') + bitsOf(mijn.length, 6);
     for (const key of mijn) { const gs = state.games[key] || {}; bits += bitsOf(gs.best || 0, 2) + (gs.eersteKeer ? '1' : '0') + bitsOf(Object.keys(gs.herstel || {}).length, 3); }
     bits += bitsOf(state.dagdoelen, 6) + bitsOf(state.dagen.length, 6);
     const check = bitsOf(fnv(`${state.code}|${bits}`) & 0x3ff, 10);
@@ -100,12 +100,12 @@
     const match = clean.match(/^([A-Z]{2}[0-9]|[0-9]{4,8})-([2-9A-HJ-NP-Z-]+)$/);
     if (!match) return null;
     const bits = [...match[2].replace(/-/g, '')].map((char) => B32.indexOf(char).toString(2).padStart(5, '0')).join('');
-    if (bits.slice(0, 3) !== '001') return null;
+    if (bits.slice(0, 3) !== '001' && bits.slice(0, 3) !== '011') return null;
     const count = parseInt(bits.slice(4, 10), 2);
     const length = 10 + count * 6 + 12;
     const body = bits.slice(0, length);
     if (bitsOf(fnv(`${match[1]}|${body}`) & 0x3ff, 10) !== bits.slice(length, length + 10)) return null;
-    const restored = fresh(match[1], bits[3] === '1' ? '1MH' : '1HV');
+    const restored = fresh(match[1], bits.slice(0, 3) === '011' ? '1VWO' : bits[3] === '1' ? '1MH' : '1HV');
     const mijn = SLOTS.filter((key) => key.startsWith(restored.niveau + ':'));
     for (let index = 0; index < count && index < mijn.length; index += 1) {
       const part = body.slice(10 + index * 6, 16 + index * 6);
@@ -301,6 +301,7 @@
 
   function nextQuestion() {
     if (current.index >= current.total) return finishRound();
+    window.OEFEN_NIVEAU = state.niveau;
     current.vraag = current.game.vraag(); current.chosen = []; current.answered = false;
     renderQuestion();
   }
