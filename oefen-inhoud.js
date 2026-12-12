@@ -155,15 +155,17 @@
           const n = { digits: BigInt(randInt(1, 99)) * 100000n + BigInt(randInt(0, 99999)), scale: 0 };
           const [places, naam] = pick([[-3, 'duizendtallen'], [-4, 'tienduizendtallen'], [-5, 'honderdduizendtallen'], [-6, 'miljoenen']]);
           if (places === -6 && n.digits < 1000000n) n.digits += 3000000n;
+          if (n.digits % 10n === 0n) n.digits += BigInt(randInt(1, 9));
           const correct = round(n, places);
           return { soort: 'getal', tekst: `Rond ${fmt(n)} af op ${naam}.`, n, places, antwoord: correct, toon: fmt(correct), groot: true };
         }
         const scale = pick(zwaar() ? [3, 4, 4, 5] : [3, 3, 4]);
         const n = { digits: BigInt(randInt(0, 40)) * 10n ** BigInt(scale) + BigInt(randInt(1, 10 ** scale - 1)), scale };
+        if (n.digits % 10n === 0n) n.digits += BigInt(randInt(1, 9));
         if (zwaar() && Math.random() < 0.4) n.digits = BigInt(randInt(1, 40)) * 10n ** BigInt(scale) - BigInt(randInt(1, 4));
-        const places = pick(zwaar() ? [0, 1, 2, 2, 3] : [0, 1, 1, 2, 2]);
+        const places = pick((zwaar() ? [0, 1, 2, 2, 3] : [0, 1, 1, 2, 2]).filter((p) => p < scale));
         const correct = round(n, places);
-        const naam = places === 0 ? 'een geheel getal' : places === 1 ? 'één decimaal' : 'twee decimalen';
+        const naam = ['een geheel getal', 'één decimaal', 'twee decimalen', 'drie decimalen'][places];
         return { soort: 'getal', tekst: `Rond ${fmt(n)} af op ${naam}.`, n, places, antwoord: correct, toon: fmt(correct, places), decimals: places };
       },
       controleer(vraag, invoer) {
@@ -366,6 +368,7 @@
     vraag() {
       const scale = pick([3, 3, 4, 4, 5]);
       const n = { digits: BigInt(randInt(0, 600)) * 10n ** BigInt(scale) + BigInt(randInt(1, 10 ** scale - 1)), scale };
+      if (n.digits % 10n === 0n) n.digits += BigInt(randInt(1, 9));
       const places = pick([0, 1, 2, 2, 3].filter((p) => p < scale));
       const correct = round(n, places);
       const naam = ['een heel getal', 'één decimaal', 'twee decimalen', 'drie decimalen'][places];
@@ -1103,12 +1106,15 @@
           uitleg: `Schrijf beide getallen met drie decimalen: ${fmt(lo, 3)} en ${fmt(hi, 3)}. Het verschil is ${fmt({ digits: BigInt(step * 50), scale: 3 })}; de helft daarvan tel je bij het kleinste getal op.`, controleer: getalCheck };
       }
       if (soort === 'tussen') {
-        const a = randInt(10, 95); const gap = pick([1, 1, 2]);
-        const lo = { digits: BigInt(a), scale: 1 }; const hi = { digits: BigInt(a + gap), scale: 1 };
-        const count = gap * 10 - 1;
-        return { soort: 'getal', tekst: `Hoeveel getallen met precies twee decimalen liggen er tussen ${fmt(lo)} en ${fmt(hi)}? (${fmt(lo)} en ${fmt(hi)} tellen niet mee.)`, antwoord: dec(String(count)), toon: String(count),
-          uitleg: `Schrijf ${fmt(lo, 2)} en ${fmt(hi, 2)}. Daartussen zitten ${fmt({ digits: BigInt(a * 10 + 1), scale: 2 })}, ${fmt({ digits: BigInt(a * 10 + 2), scale: 2 })}, … tot en met ${fmt({ digits: BigInt((a + gap) * 10 - 1), scale: 2 })}.`,
-          controleer: (v, i) => getalCheck(v, i, [[dec(String(count + 1)), 'grens', 'Bijna: let op, de getallen zelf tellen niet mee.'], [dec(String(gap * 10 + 1)), 'grens', 'Bijna: let op, de getallen zelf tellen niet mee.']]) };
+        // Varianten binnen één tiende (of honderdste), zodat elk getal ertussen echt die decimalen heeft
+        const d = pick([2, 2, 3]); const unit = 10 ** (d - 1);
+        let basis = randInt(10, 95) * unit; if (basis % (unit * 10) === 0) basis += unit; const i = pick([0, 0, randInt(1, 6)]); const j = pick([10, 10, randInt(i + 3, 10)]);
+        const lo = { digits: BigInt(basis + i), scale: d }; const hi = { digits: BigInt(basis + j), scale: d };
+        const count = j - i - 1; const naam = d === 2 ? 'twee' : 'drie';
+        const eerste = { digits: BigInt(basis + i + 1), scale: d }; const laatste = { digits: BigInt(basis + j - 1), scale: d };
+        return { soort: 'getal', sub: `tussen-${d}-${i}-${j}`, tekst: `Hoeveel getallen met ${naam} decimalen liggen er tussen ${fmt(lo)} en ${fmt(hi)}? (${fmt(lo)} en ${fmt(hi)} tellen niet mee.)`, antwoord: dec(String(count)), toon: String(count),
+          uitleg: `Schrijf beide getallen met ${naam} decimalen: ${fmt(lo, d)} en ${fmt(hi, d)}. Daartussen zitten ${fmt(eerste, d)}, … tot en met ${fmt(laatste, d)}: dat zijn er ${count}.`,
+          controleer: (v, inv) => getalCheck(v, inv, [[dec(String(count + 1)), 'grens', 'Bijna: let op, de getallen zelf tellen niet mee.'], [dec(String(count + 2)), 'grens', 'Bijna: let op, de getallen zelf tellen niet mee.']]) };
       }
       if (soort === 'keten') {
         const d = { digits: BigInt(randInt(11, 99)), scale: 1 };
@@ -1211,6 +1217,19 @@
   const VORMEN = [
     { key: 'ei', naam: 'ei' }, { key: 'baby', naam: 'baby' }, { key: 'tiener', naam: 'tiener' }, { key: 'stoer', naam: 'stoere vorm' }
   ];
+
+  // Gehele getallen vanaf 1000 met spaties schrijven (1059 → 1 059), niet achter een komma
+  const spaties = (t) => (typeof t === 'string' ? t.replace(/(?<![\d,.])\d{4,}(?!\d)/g, (m) => m.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')) : t);
+  for (const game of Object.values(GAMES)) {
+    const vraag = game.vraag;
+    game.vraag = function () {
+      const v = vraag.apply(this, arguments);
+      v.tekst = spaties(v.tekst); if (typeof v.toon === 'string') v.toon = spaties(v.toon);
+      if (typeof v.uitleg === 'string') v.uitleg = spaties(v.uitleg);
+      if (Array.isArray(v.opties) && v.soort === 'keuze') { const oud = v.antwoord; v.opties = v.opties.map(spaties); if (typeof oud === 'string') v.antwoord = spaties(oud); }
+      return v;
+    };
+  }
 
   window.OEFEN = { WEZENS, VORMEN, GAMES, WERELDEN, NIVEAUS, SLOTS, helpers: { dec, fmt, parseInput, same, round, shift, num } };
 })();

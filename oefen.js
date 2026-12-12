@@ -302,7 +302,13 @@
   function nextQuestion() {
     if (current.index >= current.total) return finishRound();
     window.OEFEN_NIVEAU = state.niveau;
-    current.vraag = current.game.vraag(); current.chosen = []; current.answered = false;
+    // Binnen één ronde geen dubbele sommen, en bij een expertlevel geen hetzelfde soort som (zelfde tekst zonder getallen)
+    if (!current.index) current.gehad = new Set();
+    const sjabloon = (v) => (current.game.expert ? String(v.sub || '').split('-')[0] + '|' + String(v.tekst).replace(/[\d.,  ]+/g, '#') : String(v.tekst));
+    let v = current.game.vraag();
+    for (let poging = 0; poging < 30 && current.gehad.has(sjabloon(v)); poging += 1) v = current.game.vraag();
+    current.gehad.add(sjabloon(v));
+    current.vraag = v; current.chosen = []; current.answered = false;
     renderQuestion();
   }
 
@@ -311,9 +317,11 @@
     const dots = Array.from({ length: current.total }, (_, index) => `<i class="${index < current.index ? 'done' : index === current.index ? 'now' : ''}"></i>`).join('');
     let body = '';
     if (v.soort === 'volgorde') {
-      body = `<div class="chosen">${current.chosen.map((item) => `<span class="chip on">${esc(item)}</span>`).join('') || '<span class="hint">Tik hieronder het kleinste getal eerst aan.</span>'}</div>
+      const vol = current.chosen.length === v.opties.length;
+      body = `<div class="chosen">${current.chosen.map((item, i) => `<button class="chip on" data-gekozen="${i}" ${current.answered ? 'disabled' : ''}>${esc(item)}</button>`).join('') || '<span class="hint">Tik hieronder het kleinste getal eerst aan.</span>'}</div>
+        ${current.chosen.length && !current.answered ? '<p class="hint sleep-hint">Tik een gekozen getal om het terug te zetten, of sleep het naar een andere plek.</p>' : ''}
         <div class="chips">${v.opties.map((item) => `<button class="chip" data-chip="${esc(item)}" ${current.chosen.includes(item) || current.answered ? 'disabled' : ''}>${esc(item)}</button>`).join('')}</div>
-        ${current.answered ? '' : `<button class="ghost" id="reset" ${current.chosen.length ? '' : 'disabled'}>Opnieuw kiezen</button>`}`;
+        ${current.answered ? '' : `<div class="row"><button class="primary" id="check" ${vol ? '' : 'disabled'}>Controleer</button><button class="ghost" id="reset" ${current.chosen.length ? '' : 'disabled'}>Alles wissen</button></div>`}`;
     } else if (v.soort === 'keuze') {
       body = `<div class="choices keuzes">${v.opties.map((item) => `<button class="choice ${current.answered && item === current.keuze ? 'picked' : ''}" data-keuze="${esc(item)}" ${current.answered ? 'disabled' : ''}>${esc(item)}</button>`).join('')}</div>`;
     } else {
@@ -334,12 +342,45 @@
     const input = document.getElementById('answer');
     if (input && !current.answered) { input.focus(); input.addEventListener('keydown', (event) => { if (event.key === 'Enter') check(); }); document.getElementById('check').addEventListener('click', check); }
     app.querySelectorAll('[data-chip]').forEach((button) => button.addEventListener('click', () => {
-      current.chosen.push(button.dataset.chip);
-      if (current.chosen.length === v.opties.length) check(); else renderQuestion();
+      current.chosen.push(button.dataset.chip); renderQuestion();
     }));
+    if (v.soort === 'volgorde' && !current.answered) {
+      document.getElementById('check')?.addEventListener('click', check);
+      sleepbaar(app.querySelector('.chosen'));
+    }
     app.querySelectorAll('[data-keuze]').forEach((button) => button.addEventListener('click', () => { current.keuze = button.dataset.keuze; check(); }));
     document.getElementById('reset')?.addEventListener('click', () => { current.chosen = []; renderQuestion(); });
     document.getElementById('next')?.addEventListener('click', () => { current.index += 1; nextQuestion(); });
+  }
+
+  // Gekozen getallen: tikken = terugzetten, slepen = verplaatsen (muis en touch)
+  function sleepbaar(box) {
+    if (!box) return;
+    box.querySelectorAll('[data-gekozen]').forEach((chip) => {
+      chip.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        const van = Number(chip.dataset.gekozen); const x0 = event.clientX; const y0 = event.clientY; let sleept = false;
+        chip.setPointerCapture(event.pointerId);
+        const beweeg = (e) => {
+          const dx = e.clientX - x0; const dy = e.clientY - y0;
+          if (!sleept && Math.hypot(dx, dy) > 8) { sleept = true; chip.classList.add('sleept'); }
+          if (sleept) chip.style.transform = `translate(${dx}px,${dy}px) scale(1.08)`;
+        };
+        const los = (e) => {
+          chip.removeEventListener('pointermove', beweeg); chip.removeEventListener('pointerup', los); chip.removeEventListener('pointercancel', los);
+          if (!sleept) { current.chosen.splice(van, 1); renderQuestion(); return; }
+          const anderen = [...box.querySelectorAll('[data-gekozen]')].filter((c) => c !== chip);
+          let naar = anderen.length;
+          for (let i = 0; i < anderen.length; i += 1) {
+            const r = anderen[i].getBoundingClientRect();
+            const voor = e.clientY < r.top ? true : e.clientY > r.bottom ? false : e.clientX < r.left + r.width / 2;
+            if (voor) { naar = i; break; }
+          }
+          const [item] = current.chosen.splice(van, 1); current.chosen.splice(naar, 0, item); renderQuestion();
+        };
+        chip.addEventListener('pointermove', beweeg); chip.addEventListener('pointerup', los); chip.addEventListener('pointercancel', los);
+      });
+    });
   }
 
   function check() {

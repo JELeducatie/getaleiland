@@ -143,11 +143,36 @@
   function beweeg(root) { root.querySelectorAll('[data-naar]').forEach((el) => { requestAnimationFrame(() => requestAnimationFrame(() => { el.style.left = el.dataset.naar + 'px'; })); }); }
 
   // ---------- voorlezen ----------
+  // Getallen voluit in woorden, zodat elke stem 20 000 als twintigduizend uitspreekt
+  const EEN = ['nul', 'een', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen', 'tien', 'elf', 'twaalf', 'dertien', 'veertien', 'vijftien', 'zestien', 'zeventien', 'achttien', 'negentien'];
+  const TIG = ['', '', 'twintig', 'dertig', 'veertig', 'vijftig', 'zestig', 'zeventig', 'tachtig', 'negentig'];
+  function onder1000(n) {
+    const h = Math.floor(n / 100); const r = n % 100; let w = h ? (h === 1 ? 'honderd' : EEN[h] + 'honderd') : '';
+    if (r) {
+      if (r < 20) w += EEN[r];
+      else { const e = r % 10; const t = TIG[Math.floor(r / 10)]; w += e ? EEN[e] + (/[ea]$/.test(EEN[e]) ? 'ën' : 'en') + t : t; }
+    }
+    return w;
+  }
+  function woorden(n) {
+    if (n === 0) return 'nul';
+    if (n >= 1e12) return String(n);
+    const delen = [];
+    const mld = Math.floor(n / 1e9); const mln = Math.floor(n / 1e6) % 1000; const dz = Math.floor(n / 1000) % 1000; const rest = n % 1000;
+    if (mld) delen.push(onder1000(mld) + ' miljard');
+    if (mln) delen.push(onder1000(mln) + ' miljoen');
+    if (dz) delen.push((dz === 1 ? '' : onder1000(dz)) + 'duizend');
+    if (rest) delen.push(onder1000(rest));
+    return delen.join(' ');
+  }
+  const cijfers1 = (d) => [...d].map((c) => EEN[Number(c)]).join(' ');
   function uitspraak(text) {
     return String(text)
-      .replace(/(\d) (?=\d{3}\b)/g, '$1')
-      .replace(/€\s?(\d+),(\d{2})/g, '$1 euro $2')
-      .replace(/(\d),(\d)/g, '$1 komma $2')
+      .replace(/(\d)[ \u00a0\u202f](?=\d{3}\b)/g, '$1')
+      .replace(/€\s?(\d+),(\d{2})/g, (m, e, c) => `${woorden(Number(e))} euro${c === '00' ? '' : ' ' + woorden(Number(c))}`)
+      .replace(/(\d+),(\d+)/g, (m, a, b) => `${woorden(Number(a))} komma ${cijfers1(b)}`)
+      .replace(/(\d+)\.(\d+)/g, (m, a, b) => `${woorden(Number(a))} punt ${woorden(Number(b))}`)
+      .replace(/\d+/g, (m) => woorden(Number(m)))
       .replace(/\s·\s/g, ' keer ').replace(/\s:\s/g, ' gedeeld door ').replace(/\s>\s/g, ' is groter dan ').replace(/\s<\s/g, ' is kleiner dan ')
       .replace(/≈/g, 'is ongeveer').replace(/→/g, ', ').replace(/=/g, ' is ');
   }
