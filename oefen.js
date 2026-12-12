@@ -39,10 +39,13 @@
   const worldRounds = (world) => [...world.games, ...(world.expert ? [world.expert] : [])].reduce((sum, gameId) => sum + gameState(world.id, gameId).rondes, 0);
   function stageOf(world) {
     if (!world.wezen || world.binnenkort || !worldRounds(world)) return -1;
+    // Volgroeid pas met alle wereldpunten én minstens één expertster: zo kan een wezen geen stap overslaan
     const points = worldPoints(world); const max = worldMax(world);
-    return points >= max ? 3 : points >= Math.ceil(max * 2 / 3) ? 2 : points >= Math.ceil(max / 3) ? 1 : 0;
+    if (points >= max) return world.expert && expertPoints(world) <= 0 ? 2 : 3;
+    return points >= Math.ceil(max * 2 / 3) ? 2 : points >= Math.ceil(max / 3) ? 1 : 0;
   }
-  const glans = (world) => Boolean(world.expert) && expertPoints(world) > 0;
+  // Gouden glans: alle drie de expertsterren
+  const glans = (world) => Boolean(world.expert) && expertPoints(world) >= 3 * PTS.expertSter;
   const wezenSrc = (world, stage) => `img/${world.wezen}-${VORMEN[Math.max(0, stage)].key}.webp`;
   function wezenImg(world, extra = '') {
     const stage = stageOf(world);
@@ -56,7 +59,8 @@
     if (stage < 0) return `In ${wezen.gebied} verstopt zich een ei. Speel een ronde om het te vinden!`;
     const max = worldMax(world); const points = worldPoints(world);
     const needs = [0, Math.ceil(max / 3), Math.ceil(max * 2 / 3), max];
-    if (stage === 3) return glans(world) ? `Je ${wezen.naam} is volgroeid en glanst van je expertsterren!` : `Je ${wezen.naam} is volgroeid! Haal expertsterren voor een gouden glans.`;
+    if (stage === 3) return glans(world) ? `Je ${wezen.naam} is volgroeid en glanst van je expertsterren!` : `Je ${wezen.naam} is volgroeid! Haal alle drie de expertsterren voor een gouden glans.`;
+    if (stage === 2 && points >= max) return `Je ${wezen.naam} is een tiener. Haal een expertster in het expertlevel, dan wordt hij volgroeid!`;
     const nog = needs[stage + 1] - points;
     return `Je ${wezen.naam} is nu ${stage === 0 ? 'een ei' : `een ${VORMEN[stage].naam}`}. Nog ${nog} ${nog === 1 ? 'punt' : 'punten'} tot ${VORMEN[stage + 1].key === 'stoer' ? 'de stoere vorm' : `${VORMEN[stage + 1].naam}`}.`;
   }
@@ -126,7 +130,16 @@
     }
     const s = skills();
     const helpers = state.helpers.map((h) => `${h.code}.${h.slot.split(':').slice(1).join('.')}`).join(',');
-    const body = `AS2|${state.niveau}|${state.code}|${parts.join(',')}|Z${s.Z},R${s.R},E${s.E}|${helpers}`;
+    // Oefenstatistiek: rondes, gestelde en goede vragen, en de drie minigames met de meeste fouten
+    let rondes = 0; let gesteld = 0; let goed = 0; const perGame = [];
+    for (const [key, gs] of Object.entries(state.games)) {
+      if (!key.startsWith(`${state.niveau}:`)) continue;
+      rondes += gs.rondes || 0; gesteld += gs.gesteld || 0; goed += gs.goed || 0;
+      const fout = (gs.gesteld || 0) - (gs.goed || 0);
+      if (fout > 0) perGame.push([key.split(':').pop(), fout]);
+    }
+    const zwak = perGame.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, f]) => `${g}:${f}`).join(',');
+    const body = `AS2|${state.niveau}|${state.code}|${parts.join(',')}|Z${s.Z},R${s.R},E${s.E}|${helpers}|S${rondes}.${gesteld}.${goed}${zwak ? ';' + zwak : ''}`;
     return `${body}|${hex4(fnv(`${body}|ascend-oefen`))}`;
   }
 
@@ -278,6 +291,12 @@
     if (stopFilm) { stopFilm(); stopFilm = null; }
     current.gameId = gameId; current.game = GAMES[gameId]; current.index = 0; current.correct = 0; current.fouten = {}; current.total = current.game.vragen || ROUND;
     const gs = gameState(current.world.id, gameId);
+    // Een ronde die halverwege is afgebroken (verversen, terug) gaat verder waar hij was: fouten blijven tellen
+    if (gs.lopend && gs.lopend.total === current.total) {
+      current.index = gs.lopend.index; current.correct = gs.lopend.correct; current.fouten = { ...gs.lopend.fouten }; current.helper = gs.lopend.helper || null;
+      current.hervat = true;
+      return nextQuestion();
+    }
     if (!filmGezien && !gs.rondes && !gs.uitlegGezien) { gs.uitlegGezien = true; save(); renderUitleg(gameId, 'play'); return; }
     // Samenwerken: liep je hier vast? Wie heeft je geholpen?
     const helped = state.helpers.some((h) => h.slot === slot(current.world.id, gameId));
@@ -302,14 +321,24 @@
   function nextQuestion() {
     if (current.index >= current.total) return finishRound();
     window.OEFEN_NIVEAU = state.niveau;
+    // Leercurve: eerste drie vragen basis, dan midden, de laatste vragen op het niveau van de contextopgaven
+    window.OEFEN_FASE = current.game.expert ? 2 : current.index < 3 ? 0 : current.index < 6 ? 1 : 2;
     // Binnen één ronde geen dubbele sommen, en bij een expertlevel geen hetzelfde soort som (zelfde tekst zonder getallen)
-    if (!current.index) current.gehad = new Set();
+    if (!current.index || !current.gehad) current.gehad = new Set();
     const sjabloon = (v) => (current.game.expert ? String(v.sub || '').split('-')[0] + '|' + String(v.tekst).replace(/[\d.,  ]+/g, '#') : String(v.tekst));
+    // En over rondes heen: de laatste 40 sommen van deze minigame komen niet meteen terug
+    const recentKey = slot(current.world.id, current.gameId);
+    state.recent ||= {}; const recent = (state.recent[recentKey] ||= []);
     let v = current.game.vraag();
-    for (let poging = 0; poging < 30 && current.gehad.has(sjabloon(v)); poging += 1) v = current.game.vraag();
+    for (let poging = 0; poging < 40 && (current.gehad.has(sjabloon(v)) || (poging < 30 && recent.includes(String(v.tekst)))); poging += 1) v = current.game.vraag();
     current.gehad.add(sjabloon(v));
+    recent.push(String(v.tekst)); if (recent.length > 40) recent.splice(0, recent.length - 40);
     current.vraag = v; current.chosen = []; current.answered = false;
     renderQuestion();
+    if (current.hervat) {
+      current.hervat = false;
+      app.querySelector('.play')?.insertAdjacentHTML('afterbegin', `<div class="toast hervat">Je gaat verder met je ronde: vraag ${current.index + 1} van ${current.total}, ${current.correct} goed tot nu toe. Fouten blijven meetellen.</div>`);
+    }
   }
 
   function renderQuestion(feedback = null) {
@@ -388,12 +417,13 @@
     const result = current.game.controleer(v, v.soort === 'volgorde' ? current.chosen : v.soort === 'keuze' ? current.keuze : document.getElementById('answer').value);
     if (result.leeg) { document.getElementById('err').textContent = result.melding || 'Typ een getal. Een komma mag, bijvoorbeeld 3,58.'; return; }
     current.answered = true;
+    const bewaar = () => { gameState(current.world.id, current.gameId).lopend = { index: current.index + 1, correct: current.correct, fouten: { ...current.fouten }, total: current.total, helper: current.helper || null }; save(); };
     if (result.goed) {
-      current.correct += 1;
+      current.correct += 1; bewaar();
       renderQuestion(result);
       setTimeout(() => { current.index += 1; nextQuestion(); }, 900);
     } else {
-      current.fouten[result.fout] = (current.fouten[result.fout] || 0) + 1;
+      current.fouten[result.fout] = (current.fouten[result.fout] || 0) + 1; bewaar();
       renderQuestion(result);
     }
   }
@@ -402,7 +432,9 @@
     const gs = gameState(current.world.id, current.gameId);
     const total = current.total;
     const earned = current.correct >= total ? 3 : current.correct >= total - 2 ? 2 : current.correct >= total / 2 ? 1 : 0;
+    delete gs.lopend;
     const before = gs.best; const firstRound = gs.rondes === 0;
+    gs.gesteld = (gs.gesteld || 0) + current.total; gs.goed = (gs.goed || 0) + current.correct;
     const stageBefore = stageOf(current.world); const glansBefore = glans(current.world);
     const messages = [];
     // Reflectie: een fout die je eerder maakte en nu niet meer (bij minstens 6 van de 8 goed) = herstelpunt

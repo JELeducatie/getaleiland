@@ -6,6 +6,8 @@
   const pick = list => list[Math.floor(Math.random() * list.length)];
   // 1 vwo: zelfde werelden als 1 havo/vwo, maar zwaardere sommen
   const zwaar = () => window.OEFEN_NIVEAU === '1VWO';
+  // Leercurve binnen een ronde (zoals in het boek): 0 = oefenopgave bij de theorie, 1 = midden, 2 = contextopgave
+  const fase = () => Number(window.OEFEN_FASE || 0);
   const shuffle = list => { const copy = [...list]; for (let i = copy.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [copy[i], copy[j]] = [copy[j], copy[i]]; } return copy; };
 
   // Een getal als { digits (BigInt), scale } : waarde = digits / 10^scale
@@ -80,7 +82,9 @@
         make((tenth - 1) * 10 + randInt(1, 9), 2);
         make(randInt(1, 9) * 10 + randInt(1, 9), 3); // 0,0xx: begint met een nul
         if (zwaar()) { make(tenth * 1000 + randInt(1, 9), 4); make((tenth * 100 - 1) * 10 + randInt(5, 9), 4); }
-        const aantal = zwaar() ? 6 : 5;
+        if (fase() >= 1) { const heel = base + pick([0, 1]); values.set(String(heel), { digits: BigInt(heel), scale: 0 }); } // ook een heel getal, zoals in het boek
+        if (fase() >= 2 && !zwaar()) make(tenth * 1000 + randInt(1, 9), 4);
+        const aantal = (zwaar() ? 6 : 5) + Math.min(fase(), 2);
         while (values.size < aantal) { const s = pick(zwaar() ? [2, 3, 4] : [1, 2, 3]); make(randInt(1, 10 ** s - 1), s); }
         const list = shuffle([...values.values()]).slice(0, aantal);
         const sorted = [...list].sort((a, b) => (a.digits * 10n ** BigInt(6 - a.scale) < b.digits * 10n ** BigInt(6 - b.scale) ? -1 : 1));
@@ -118,9 +122,15 @@
         const scale = pick(zwaar() ? [2, 3, 3, 4] : [1, 2, 2, 3]);
         const d = { digits: BigInt(randInt(1, 99) * 10 ** scale + randInt(1, 10 ** scale - 1)), scale };
         if (Math.random() < (zwaar() ? 0.45 : 0.3)) d.digits = BigInt(randInt(1, 10 ** scale - 1)); // 0,…
-        const k = pick(zwaar() ? [2, 3, 4, 4] : [1, 2, 3]);
-        const times = Math.random() < 0.55;
+        const k = pick(zwaar() ? (fase() ? [3, 4, 4, 5] : [2, 3, 4]) : fase() ? [2, 3, 4] : [1, 2, 3]);
         const factor = 10 ** k;
+        // Contextopgave uit het boek: terugrekenen ("Floris deelt door 10 000 en krijgt 0,037")
+        if (fase() >= 2 && Math.random() < 0.45) {
+          const r = { digits: BigInt(randInt(11, 999)), scale: randInt(2, 4) };
+          const naam = pick(['Floris', 'Noor', 'Daan', 'Esra', 'Milan']);
+          return { soort: 'getal', tekst: `${naam} deelt een getal door ${fmt(dec(String(factor)))} en krijgt ${fmt(r)}. Welk getal had ${naam}?`, d: r, k, times: true, terug: true, antwoord: shift(r, k), toon: fmt(shift(r, k)) };
+        }
+        const times = Math.random() < 0.55;
         const correct = shift(d, times ? k : -k);
         return { soort: 'getal', tekst: `${fmt(d)} ${times ? '·' : ':'} ${fmt(dec(String(factor)))} =`, d, k, times, antwoord: correct, toon: fmt(correct) };
       },
@@ -454,6 +464,18 @@
       valkuil: 'Tel de nullen goed: een miljoen heeft er 6, een miljard 9.'
     },
     vraag() {
+      // Contextopgave: verschil of som in miljoenen ("18 miljoen inwoners, 7,9 miljoen getrouwd")
+      if (fase() >= 1 && Math.random() < 0.35) {
+        const [ctx, a, b] = pick([
+          [(x, y) => `Nederland had ${x} miljoen inwoners. Daarvan waren er ${y} miljoen getrouwd. Hoeveel inwoners waren níet getrouwd? Geef je antwoord in miljoen.`, randInt(170, 185), randInt(70, 95)],
+          [(x, y) => `De winkels van een bond werden ${x} miljoen keer bezocht, de webshop ${y} miljoen keer. Hoe vaak samen? Geef je antwoord in miljoen.`, randInt(40, 120), randInt(150, 350)],
+          [(x, y) => `Een land heeft ${x} miljoen inwoners. ${y} miljoen daarvan wonen in de stad. Hoeveel wonen er níet in de stad? Geef je antwoord in miljoen.`, randInt(120, 640), randInt(40, 110)]
+        ]);
+        const som = /samen/.test(ctx('', ''));
+        const A = { digits: BigInt(a), scale: 1 }; const B = { digits: BigInt(b), scale: 1 };
+        const ans = { digits: som ? A.digits + B.digits : A.digits - B.digits, scale: 1 };
+        return { soort: 'getal', soortje: 'context', tekst: ctx(fmt(A), fmt(B)), A, B, som, woord: 'miljoen', antwoord: ans, toon: fmt(ans) };
+      }
       if (zwaar() && Math.random() < 0.3) {
         const g = randInt(1200, 98000) * pick([1, 10]);
         const ans = shift(dec(String(g)), -3);
@@ -476,6 +498,10 @@
       if (!p) return { leeg: true };
       if (same(p.value, vraag.antwoord)) return { goed: true };
       if (vraag.soortje === 'omrekenen') return { goed: false, fout: 'nullen', uitleg: 'Een miljard is 1000 miljoen. Deel het aantal miljoenen door 1000: de komma 3 plaatsen naar links.' };
+      if (vraag.soortje === 'context') {
+        if (same(p.value, shift(vraag.antwoord, 6))) return { goed: false, fout: 'woord', uitleg: `Dat klopt, maar geef je antwoord in miljoen: ${vraag.toon}.` };
+        return { goed: false, fout: 'anders', uitleg: `Reken met het woord miljoen: ${fmt(vraag.A)} ${vraag.som ? '+' : '−'} ${fmt(vraag.B)}.` };
+      }
       if (vraag.soortje === 'cijfers') {
         for (const d of [-3, -1, 1, 3]) if (same(p.value, shift(vraag.antwoord, d))) return { goed: false, fout: 'nullen', uitleg: `Tel de nullen: een ${vraag.woord} heeft er ${vraag.k}. De komma gaat ${vraag.k} plaatsen naar rechts.` };
       } else {
@@ -485,6 +511,7 @@
       return { goed: false, fout: 'anders', uitleg: vraag.soortje === 'cijfers' ? `Vermenigvuldig met 1 gevolgd door ${vraag.k} nullen: de komma ${vraag.k} plaatsen naar rechts.` : 'Reken met het woord: vermenigvuldig alleen de getallen en zet het woord erachter.' };
     },
     uitwerking(v) {
+      if (v.soortje === 'context') return { vis: null, stappen: ['Reken met het woord miljoen: je hoeft de nullen niet in te tikken.', `${fmt(v.A)} ${v.som ? '+' : '−'} ${fmt(v.B)} = ${v.toon}`, `Het antwoord is ${v.toon} miljoen.`] };
       if (v.soortje === 'omrekenen') return { vis: { type: 'komma', getal: String(v.g), k: 3, keer: false, uitkomst: v.toon }, stappen: ['1 miljard = 1000 miljoen.', `${fmt(dec(String(v.g)))} : 1000: de komma 3 plaatsen naar links.`, `${fmt(dec(String(v.g)))} miljoen = ${v.toon} miljard.`] };
       if (v.soortje === 'cijfers') return { vis: { type: 'komma', getal: plain(v.g), k: v.k, keer: true, uitkomst: v.toon },
         stappen: [`Een ${v.woord} = 1 met ${v.k} nullen.`, `${fmt(v.g)} · ${fmt(dec('1' + '0'.repeat(v.k)))}: de komma gaat ${v.k} plaatsen naar rechts. Vul aan met nullen.`, `${fmt(v.g)} ${v.woord} = ${v.toon}`] };
@@ -500,6 +527,13 @@
       voorbeeld: 'Contant: €22,48 wordt €22,50 en €13,92 wordt €13,90', valkuil: 'Schrijf een geldbedrag met twee decimalen: €22,50, niet €22,5.'
     },
     vraag() {
+      // Contextopgave uit het boek: gewicht maal kiloprijs, afronden op centen
+      if (fase() >= 1 && Math.random() < 0.35) {
+        const prijs = randInt(129, 499); const gram = randInt(1105, 4895); let ans = Math.round(prijs * gram / 1000);
+        const [wat, werkw] = pick([['Appels', 'kosten'], ['Aardappelen', 'kosten'], ['Druiven', 'kosten'], ['Mandarijnen', 'kosten']]);
+        return { soort: 'getal', soortje: 'kilo', tekst: `${wat} ${werkw} ${euro(prijs)} per kg. Je koopt ${fmt({ digits: BigInt(gram), scale: 3 })} kg. Hoeveel betaal je? Rond af op centen.`, prijs, gram,
+          antwoord: { digits: BigInt(ans), scale: 2 }, toon: fmt({ digits: BigInt(ans), scale: 2 }, 2) };
+      }
       if (Math.random() < 0.55) {
         let c; do { c = randInt(150, 4999); } while (c % 5 === 0);
         const ans = Math.round(c / 5) * 5;
@@ -515,11 +549,20 @@
       const goed = same(p.value, vraag.antwoord);
       if (goed && p.decimals !== 2) return { goed: false, fout: 'nul', uitleg: `Het bedrag klopt, maar een geldbedrag schrijf je met twee decimalen: €${vraag.toon}.` };
       if (goed) return { goed: true };
+      if (vraag.soortje === 'kilo') {
+        if (same(p.value, { digits: BigInt(Math.floor(vraag.prijs * vraag.gram / 1000)), scale: 2 })) return { goed: false, fout: 'afknippen', uitleg: 'Je hebt afgeknipt. Kijk naar de derde decimaal: 5 of hoger, dan ga je 1 cent omhoog.' };
+        return { goed: false, fout: 'anders', uitleg: `Bereken ${euro(vraag.prijs).replace('€', '')} · ${fmt({ digits: BigInt(vraag.gram), scale: 3 })} en rond af op twee decimalen.` };
+      }
       if (vraag.soortje === 'contant' && same(p.value, { digits: BigInt(vraag.c), scale: 2 })) return { goed: false, fout: 'contant', uitleg: 'Bij contant betalen rond je af op veelvouden van 5 cent.' };
       if (vraag.soortje === 'delen' && same(p.value, { digits: BigInt(Math.floor(vraag.a / vraag.n)), scale: 2 })) return { goed: false, fout: 'afknippen', uitleg: 'Je hebt afgeknipt. Kijk naar de derde decimaal: 5 of hoger = naar boven.' };
       return { goed: false, fout: 'anders', uitleg: vraag.soortje === 'contant' ? 'Zoek de twee bedragen op 0 of 5 cent waartussen het bedrag ligt, en kies het dichtstbijzijnde.' : `Bereken ${fmt({ digits: BigInt(vraag.a), scale: 2 }, 2)} : ${vraag.n} en rond af op twee decimalen.` };
     },
     uitwerking(v) {
+      if (v.soortje === 'kilo') {
+        const exact = { digits: BigInt(v.prijs * v.gram), scale: 5 };
+        return { vis: { type: 'afronden', getal: plain(exact), op: 2, uitkomst: '€' + v.toon },
+          stappen: [`Prijs = kiloprijs · aantal kg = ${fmt({ digits: BigInt(v.prijs), scale: 2 }, 2)} · ${fmt({ digits: BigInt(v.gram), scale: 3 })} = ${fmt(exact)}`, 'Geldbedragen rond je af op centen: kijk naar de derde decimaal.', `Je betaalt €${v.toon}.`] };
+      }
       if (v.soortje === 'contant') {
         const lo = Math.floor(v.c / 5) * 5; const hi = lo + 5; const ans = Number(v.antwoord.digits);
         return { vis: lijnTussen(v.c / 100, lo / 100, hi / 100, ans / 100, { label: euro(v.c), ansLabel: euro(ans), dec: 2 }),
@@ -684,8 +727,16 @@
     uitleg: { titel: 'p% van een getal', stappen: ['Procent betekent van de honderd: 42% is het 42/100 deel.', 'Schrijf 42% als 0,42 en vermenigvuldig: 42% van 580 = 0,42 · 580 = 243,6.', 'Geldbedragen rond je af op centen en je schrijft ≈: 8% van €5,65 = 0,08 · 5,65 ≈ €0,45.'],
       valkuil: '8% is 0,08 en niet 0,8.' },
     vraag() {
-      if (zwaar() && Math.random() < 0.6) {
-        const p10 = pick([56, 125, 375, 741, 25, 5, 179, 305]); const n = randInt(120, 990);
+      // Eindvraag van de ronde: nieuwe prijs na korting (twee stappen)
+      if (fase() >= 2 && Math.random() < 0.4) {
+        const p = pick([8, 12, 15, 20, 25, 35, 37.5]); let c; do { c = randInt(1999, 14999); } while (c % 100 === 0);
+        const k = Math.round(c * p / 100);
+        const ding = pick(['een jas', 'een tas', 'een koptelefoon', 'een paar schaatsen']);
+        return { soort: 'getal', geld: true, nieuw: true, tekst: `${ding[0].toUpperCase() + ding.slice(1)} kost ${euro(c)}. Je krijgt ${pc(p)}% korting. Hoeveel betaal je nog?`, p, c, k,
+          antwoord: { digits: BigInt(c - k), scale: 2 }, toon: fmt({ digits: BigInt(c - k), scale: 2 }, 2) };
+      }
+      if ((zwaar() && Math.random() < 0.6) || (fase() >= 1 && Math.random() < 0.4)) {
+        const p10 = pick(zwaar() ? [56, 125, 375, 741, 25, 5, 179, 305] : [56, 125, 375, 175, 305, 741]); const n = randInt(120, 990);
         const ans = shift(dec(String(p10 * n)), -3);
         return { soort: 'getal', tekst: `Bereken ${fmt(dec(String(p10 / 10)))}% van ${n}. Rond niet af.`, p: p10 / 10, n, antwoord: ans, toon: fmt(ans) };
       }
@@ -705,11 +756,20 @@
       const goed = same(p.value, v.antwoord);
       if (goed && v.geld && p.decimals !== 2) return { goed: false, fout: 'nul', uitleg: `Een geldbedrag schrijf je met twee decimalen: €${v.toon}.` };
       if (goed) return { goed: true };
+      if (v.nieuw) {
+        if (same(p.value, { digits: BigInt(v.k), scale: 2 })) return { goed: false, fout: 'stappen', uitleg: `€${fmt({ digits: BigInt(v.k), scale: 2 }, 2)} is de korting. Trek die nog af van de oude prijs.` };
+        return { goed: false, fout: 'anders', uitleg: `Bereken eerst de korting: ${pct(v.p)} · ${fmt({ digits: BigInt(v.c), scale: 2 }, 2)}. Trek die af van de oude prijs.` };
+      }
       if (v.geld && same(p.value, shift(dec(String(v.c * v.p)), -4))) return { goed: false, fout: 'centen', uitleg: 'Je berekening klopt, maar geldbedragen rond je af op centen (twee decimalen).' };
       for (const s of [2, 1, -1]) if (same(p.value, shift(v.antwoord, s))) return { goed: false, fout: 'factor', uitleg: `${pc(v.p)}% is het ${pc(v.p)}/100 deel. Schrijf ${pc(v.p)}% als ${pct(v.p)}.` };
       return { goed: false, fout: 'anders', uitleg: `Reken: ${pct(v.p)} · ${v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : v.n}.` };
     },
     uitwerking(v) {
+      if (v.nieuw) {
+        const oud = fmt({ digits: BigInt(v.c), scale: 2 }, 2); const korting = fmt({ digits: BigInt(v.k), scale: 2 }, 2);
+        return { vis: { type: 'titel', items: [{ groot: `${pct(v.p)} · €${oud}`, klein: 'de korting' }, { groot: `≈ €${korting}`, klein: 'korting' }, { groot: `€${oud} − €${korting} = €${v.toon}`, klein: 'nieuwe prijs' }] },
+          stappen: [`${pc(v.p)}% = ${pct(v.p)}.`, `Korting: ${pct(v.p)} · €${oud} ≈ €${korting}.`, `Je betaalt nog €${oud} − €${korting} = €${v.toon}.`] };
+      }
       const getal = v.geld ? fmt({ digits: BigInt(v.c), scale: 2 }, 2) : String(v.n);
       const exact = v.geld ? fmt(shift(dec(String(v.c * v.p)), -4)) : v.toon;
       return { vis: { type: 'titel', items: [{ groot: `${pc(v.p)}% = ${pct(v.p)}`, klein: 'het honderdste deel' }, { groot: `${pct(v.p)} · ${getal}`, klein: 'vermenigvuldig' }, { groot: v.geld ? `≈ €${v.toon}` : `= ${v.toon}`, klein: v.geld ? 'afgerond op centen' : 'het antwoord' }] },
