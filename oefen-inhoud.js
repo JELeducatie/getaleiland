@@ -687,7 +687,7 @@
   };
   GAMES.grotegetallen.film = [
     { kop: 'Theorie B · Rekenen met grote getallen', vis: { type: 'titel', items: [{ groot: 'duizend', klein: '1 000 · 3 nullen' }, { groot: 'miljoen', klein: '1 000 000 · 6 nullen' }, { groot: 'miljard', klein: '9 nullen' }] }, regels: [
-      { t: 'Duizend is 1000, dus 300 duizend is 300 000.' }, { t: 'Een miljoen heeft zes nullen.' }, { t: 'En een miljard heeft negen nullen.' }] },
+      { t: 'Duizend is 1000, dus 300 duizend is 300 000.', s: 'Duizend schrijf je als een één met drie nullen. Dus driehonderdduizend is driehonderd met nog drie nullen erachter.' }, { t: 'Een miljoen heeft zes nullen.' }, { t: 'En een miljard heeft negen nullen.' }] },
     { kop: '4,5 miljoen met cijfers', vis: { type: 'komma', getal: '4,5', k: 6, keer: true, uitkomst: '4 500 000' }, regels: [
       { t: '4,5 miljoen is 4,5 · 1 000 000.', stap: 0 },
       { t: 'Een miljoen heeft zes nullen: de komma gaat zes plaatsen naar rechts.', stap: 1 },
@@ -1508,6 +1508,37 @@
         stappen: [`Via 1 persoon: ${v.pp * v.a} : ${v.a} = ${v.pp}.`, `${v.pp} · ${v.b} = ${v.toon} ${v.eenheid}.`] };
     }
   };
+
+  // ---------- uitlegfilms nieuwe minigames: twee eigen films, de rest gebruikt de film van dezelfde wereld ----------
+  GAMES.prijsjager.film = [
+    { kop: 'Korting · wat betaal je?', vis: vt([{ boven: '100%', onder: '€48,00' }, { boven: { t: '25%', s: 1 }, onder: { t: '€12,00', s: 2, nieuw: true } }, { boven: { t: '75%', s: 3 }, onder: { t: '€36,00', s: 3, nieuw: true } }],
+      [{ van: 0, naar: 1, tekst: ': 4', kant: 'boven', s: 1 }, { van: 0, naar: 1, tekst: ': 4', kant: 'onder', s: 1 }], { breed: 130 }), regels: [
+      { t: 'Een jas kost €48,00. Je krijgt 25% korting. Zet 100% boven en €48,00 eronder.', stap: 0 },
+      { t: '25% is een kwart. Dus boven en onder deel je door 4.', stap: 1 },
+      { t: 'De korting is €12,00. Let op: dat is nog niet wat je betaalt.', stap: 2 },
+      { t: 'Je betaalt 100% − 25% = 75%. Dat is €48,00 − €12,00 = €36,00.', stap: 3 }] },
+    { kop: 'Verhoging · er komt iets bij', vis: { type: 'titel', items: [{ groot: '€25,00 + 8%', klein: 'de prijs gaat omhoog' }, { groot: '100% + 8% = 108%', klein: 'de nieuwe prijs' }, { groot: '1,08 · 25 = €27,00', klein: 'in één keer' }] }, regels: [
+      { t: 'Een abonnement voor het zwembad kost €25,00. De prijs gaat 8% omhoog.', stap: 0 },
+      { t: 'De nieuwe prijs is de oude prijs plus 8%. Samen is dat 108%.', stap: 1 },
+      { t: '108% is 1,08. Dus de nieuwe prijs is 1,08 · 25 = €27,00.', stap: 2 }] },
+    { kop: 'De rest is 100%', vis: { type: 'titel', items: [{ groot: '35%', klein: 'fiets' }, { groot: '40%', klein: 'bus' }, { groot: '100% − 35% − 40% = 25%', klein: 'lopen' }] }, regels: [
+      { t: 'Van de leerlingen komt 35% op de fiets en 40% met de bus. De rest loopt.', stap: 1 },
+      { t: 'Alle leerlingen samen zijn 100%.', stap: 1 },
+      { t: 'Dus 100% − 35% − 40% = 25% van de leerlingen loopt.', stap: 2 }] }
+  ];
+  GAMES.omgekeerd.film = [GAMES.evenredig.film[1], GAMES.evenredig.film[2],
+    { kop: 'Voorbeeld · Pompen', vis: vt([[2, 12], [1, 24], [3, 8], [6, 4]].map(([pomp, uur], i) => (i ? { boven: { t: String(pomp), s: i }, onder: { t: String(uur), s: i, nieuw: true } } : { boven: String(pomp), onder: String(uur) })),
+      [{ van: 0, naar: 1, tekst: ': 2', kant: 'boven', s: 1 }, { van: 0, naar: 1, tekst: '· 2', kant: 'onder', s: 1 }, { van: 1, naar: 2, tekst: '· 3', kant: 'boven', s: 2 }, { van: 1, naar: 2, tekst: ': 3', kant: 'onder', s: 2 }], { rijen: ['pompen', 'uren'] }), regels: [
+      { t: 'Twee pompen doen 12 uur over het leegpompen van een kelder.', stap: 0 },
+      { t: 'Met één pomp duurt het twee keer zo lang: 24 uur. Boven deel je door 2, onder vermenigvuldig je met 2.', stap: 1 },
+      { t: 'Met drie pompen gaat het drie keer zo snel: 24 : 3 = 8 uur.', stap: 2 },
+      { t: 'Controleer: pompen keer uren is steeds 24. 2 · 12 = 24, 3 · 8 = 24 en 6 · 4 = 24.', stap: 3 }] }
+  ];
+  GAMES.dagteller.film = GAMES.grotegetallen.film;
+  GAMES.tussenstop.film = GAMES.volgorde.film;
+  GAMES.rondocheck.film = GAMES.afrondtallen.film;
+  GAMES.weegschaal.film = GAMES.contant.film;
+  GAMES.recept.film = GAMES.prijstabel.film;
 
   const WERELDEN = {
     '1HV': [

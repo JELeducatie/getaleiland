@@ -1,4 +1,4 @@
-// Uitlegfilm: dia's met bewegend beeld en ondertitels, voorgelezen met de Nederlandse stem van het apparaat (als die er is).
+// Uitlegfilm: dia's met bewegend beeld en ondertitels, voorgelezen met ingesproken audio (of anders de Nederlandse stem van het apparaat).
 // Beeldtypes volgen de theorieblokken van Getal & Ruimte: getallenlijn, plaatswaardetabel, komma verschuiven, afronden, vergelijken.
 (function () {
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -165,17 +165,37 @@
     if (rest) delen.push(onder1000(rest));
     return delen.join(' ');
   }
-  const cijfers1 = (d) => [...d].map((c) => EEN[Number(c)]).join(' ');
+  const een = (n) => (n === 1 ? 'één' : woorden(n));
+  const cijfers1 = (d) => [...d].map((c) => (c === '1' ? 'één' : EEN[Number(c)])).join(' ');
+  const decimaal = (a, b) => `${een(Number(a))} komma ${b.length <= 2 && b[0] !== '0' ? een(Number(b)) : cijfers1(b)}`;
+  const EENHEID = { kg: 'kilo', km: 'kilometer', cm: 'centimeter', mm: 'millimeter', 'm³': 'kubieke meter', 'm²': 'vierkante meter', m: 'meter', g: 'gram', ml: 'milliliter' };
+  // Tekst zoals een docent hem uitspreekt: 2,75 → twee komma vijfenzeventig, €0,80 → tachtig cent, 35 : 21 = 5 : 3 → staat tot
   function uitspraak(text) {
-    return String(text)
-      .replace(/(\d)[ \u00a0\u202f](?=\d{3}\b)/g, '$1')
-      .replace(/€\s?(\d+),(\d{2})/g, (m, e, c) => `${woorden(Number(e))} euro${c === '00' ? '' : ' ' + woorden(Number(c))}`)
-      .replace(/(\d+),(\d+)/g, (m, a, b) => `${woorden(Number(a))} komma ${cijfers1(b)}`)
+    let s = String(text).replace(/(\d)[ \u00a0\u202f](?=\d{3}\b)/g, '$1');
+    s = s.replace(/(\d+(?:,\d+)?) ?: ?(\d+(?:,\d+)?) = (\d+(?:,\d+)?) ?: ?(\d+(?:,\d+)?)/g, '$1 staat tot $2 is gelijk aan $3 staat tot $4');
+    if (/verhouding/i.test(s)) s = s.replace(/(\d) : (\d)/g, '$1 staat tot $2');
+    s = s.replace(/€\s?(\d+)(?:,(\d{2}))?/g, (m, e, c) => {
+      const eu = Number(e); const ct = Number(c || 0);
+      if (!eu && ct) return `${woorden(ct)} cent`;
+      return `${een(eu)} euro${ct ? ' ' + woorden(ct) : ''}`;
+    });
+    s = s.replace(/(\d+)\/(\d+)/g, (m, a, b) => (b === '100' ? `${een(Number(a))} honderdste` : `${een(Number(a))} gedeeld door ${een(Number(b))}`));
+    s = s.replace(/(\d)\s?%/g, '$1 procent');
+    s = s.replace(/(\d)\s?(kg|km|cm|mm|m³|m²|ml|m|g)(?![\wÀ-ÿ³²])/g, (m, d, u) => `${d} ${EENHEID[u]}`);
+    s = s.replace(/(\d)\s?[+]\s?(?=\d)/g, '$1 plus ').replace(/(\d)\s[−–-]\s(?=\d)/g, '$1 min ').replace(/\s−\s/g, ' min ').replace(/(\d)\s?×\s?(?=\d)/g, '$1 keer ');
+    s = s.replace(/(\d+),(\d+)/g, (m, a, b) => decimaal(a, b))
       .replace(/(\d+)\.(\d+)/g, (m, a, b) => `${woorden(Number(a))} punt ${woorden(Number(b))}`)
-      .replace(/\d+/g, (m) => woorden(Number(m)))
+      .replace(/\d+/g, (m) => een(Number(m)))
       .replace(/\s·\s/g, ' keer ').replace(/\s:\s/g, ' gedeeld door ').replace(/\s>\s/g, ' is groter dan ').replace(/\s<\s/g, ' is kleiner dan ')
-      .replace(/≈/g, 'is ongeveer').replace(/→/g, ', ').replace(/=/g, ' is ');
+      .replace(/≈/g, 'is ongeveer').replace(/→/g, ', ').replace(/\s*=\s*/g, ' is ').replace(/ {2,}/g, ' ');
+    return s;
   }
+  // Ingesproken audio (gemaakt met de Mac-stem): audio/<sleutel>.m4a, lijst in audio/klaar.js
+  const gesproken = (r) => r.s || uitspraak(r.t);
+  const sleutel = (tekst) => { let h = 0x811c9dc5; for (const ch of tekst) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
+  const BASIS = (() => { try { return (document.currentScript?.src || '').replace(/[^/]*$/, ''); } catch { return ''; } })();
+  try { if (typeof document !== 'undefined' && document.createElement && BASIS) { const sc = document.createElement('script'); sc.src = BASIS + 'audio/klaar.js'; document.head.appendChild(sc); } } catch { /* */ }
+  const heeftAudio = (key) => !!(window.OEFEN_AUDIO && window.OEFEN_AUDIO[key]);
   let stem = null;
   const zoekStem = () => {
     if (!('speechSynthesis' in window)) return null;
@@ -187,8 +207,9 @@
 
   // ---------- speler ----------
   function speel(root, film, { titel = '', klaar = () => {}, klaarTekst = 'Ik ga oefenen' } = {}) {
-    let dia = 0; let regel = 0; let speelt = true; let timer = null; let token = 0; let laatst = { dia: -1, stap: -1 };
-    const stop = () => { clearTimeout(timer); token += 1; if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+    let dia = 0; let regel = 0; let speelt = true; let timer = null; let token = 0; let laatst = { dia: -1, stap: -1 }; let speler = null;
+    const stop = () => { clearTimeout(timer); token += 1; if (speler) { speler.onended = null; speler.onerror = null; speler.pause(); speler = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+    const kanPraten = () => !!stem || !!window.OEFEN_AUDIO;
     function teken() {
       const d = film[dia];
       const regels = d.regels.slice(0, regel + 1);
@@ -199,7 +220,7 @@
         <div class="film-tekst">${regels.map((r, i) => `<p class="${i === regel ? 'nu' : ''}">${esc(r.t)}</p>`).join('')}</div>
         <div class="film-balk">${film.map((_, i) => `<i class="${i < dia ? 'al' : i === dia ? 'nu' : ''}"></i>`).join('')}</div>
         <div class="film-knoppen"><button class="rond" data-f="terug" aria-label="Vorige">⏮</button><button class="rond groot" data-f="pauze" aria-label="${speelt ? 'Pauze' : 'Afspelen'}">${speelt ? '⏸' : '▶'}</button><button class="rond" data-f="verder" aria-label="Volgende">⏭</button>
-          <button class="rond ${geluid && stem ? '' : 'uit'}" data-f="geluid" title="${stem ? 'Voorlezen aan/uit' : 'Geen Nederlandse stem op dit apparaat: lees mee'}">${geluid && stem ? '🔊' : '🔇'}</button>
+          <button class="rond ${geluid && kanPraten() ? '' : 'uit'}" data-f="geluid" title="${kanPraten() ? 'Voorlezen aan/uit' : 'Geen Nederlandse stem op dit apparaat: lees mee'}">${geluid && kanPraten() ? '🔊' : '🔇'}</button>
           <span class="flex"></span><button class="spel-knop ${dia === film.length - 1 && regel === film[dia].regels.length - 1 ? 'glim' : 'zacht'}" data-f="klaar">${esc(klaarTekst)} →</button></div></div>`;
       root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => knop(b.dataset.f)));
       beweeg(root); laatst = { dia, stap };
@@ -213,13 +234,21 @@
     }
     function plan() {
       stop(); if (!speelt) return;
-      const mijn = token; const tekst = film[dia].regels[regel].t;
+      const mijn = token; const r = film[dia].regels[regel]; const tekst = r.t; const zeg = gesproken(r); const key = sleutel(zeg);
       const wacht = () => { if (mijn === token) timer = setTimeout(volgende, 900); };
-      if (geluid && stem && 'speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(uitspraak(tekst)); u.voice = stem; u.lang = stem.lang; u.rate = 0.95;
-        u.onend = wacht; u.onerror = () => { if (mijn === token) timer = setTimeout(volgende, Math.max(2600, tekst.length * 60)); };
-        speechSynthesis.speak(u);
-      } else timer = setTimeout(volgende, Math.max(2600, tekst.length * 60));
+      const stil = () => { if (mijn === token) timer = setTimeout(volgende, Math.max(2600, tekst.length * 60)); };
+      const robot = () => {
+        if (mijn !== token) return;
+        if (stem && 'speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(zeg); u.voice = stem; u.lang = stem.lang; u.rate = 0.95;
+          u.onend = wacht; u.onerror = stil; speechSynthesis.speak(u);
+        } else stil();
+      };
+      if (!geluid) stil();
+      else if (heeftAudio(key)) {
+        speler = new Audio(BASIS + 'audio/' + key + '.m4a'); speler.onended = wacht; speler.onerror = robot;
+        speler.play().catch(robot);
+      } else robot();
     }
     function knop(f) {
       if (f === 'pauze') { speelt = !speelt; if (!speelt) stop(); teken(); if (speelt) plan(); }
@@ -232,5 +261,5 @@
     return stop;
   }
 
-  window.OefenFilm = { speel, beeld, beweeg, uitspraak, cijfers, PLEKKEN, factor };
+  window.OefenFilm = { speel, beeld, beweeg, uitspraak, gesproken, sleutel, cijfers, PLEKKEN, factor };
 })();
