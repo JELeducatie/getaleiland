@@ -1556,7 +1556,7 @@
     ]
   };
   WERELDEN['1VWO'] = WERELDEN['1HV'];
-  const NIVEAUS = { '1MH': '1 mavo/havo', '1HV': '1 havo/vwo', '1VWO': '1 vwo' };
+  const NIVEAUS = { '1MH': '1 mavo/havo', '1HV': '1 havo/vwo', '1VWO': '1 vwo / gymnasium' };
 
   // Vaste volgorde van alle minigames (voor de bewaarcode): nieuwe games komen er altijd achteraan bij
   const SLOTS = ['1HV:41:volgorde', '1HV:41:komma', '1HV:41:afronden', '1MH:41:cijferwaarde', '1MH:41:volgorde', '1HV:41:expert41hv', '1MH:41:expert41mh',
