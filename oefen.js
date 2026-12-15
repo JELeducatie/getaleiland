@@ -224,7 +224,7 @@
     const list = worlds();
     app.innerHTML = `${header()}${notice ? `<div class="toast">${esc(notice)}</div>` : ''}${dagdoelCard()}${islandMap(list)}<section class="actions">
       <button class="primary big" data-go="scan">📱 Punten laten scannen</button><button class="ghost" data-go="bewaar">💾 Bewaarcode</button><button class="ghost" data-go="uit">Wissel van leerling</button></section>
-      <p class="hint eerlijk">✋ Oefen zonder rekenmachine, internet of hulp van anderen. Je docent ziet het als je tijdens een som wegklikt of een antwoord plakt.</p>
+      <p class="hint eerlijk">✋ Oefen zelf, zonder internet of hulp van anderen. Een rekenmachine mag: gebruik 🧮 bij de som of je eigen rekenmachine. Je docent ziet het als je tijdens een som naar een ander venster gaat of een antwoord plakt.</p>
       <section class="worlds">${list.map((world) => {
         const points = worldPoints(world) + expertPoints(world); const max = worldMax(world) + (world.expert ? 3 * PTS.expertSter : 0);
         return `<button class="world ${world.binnenkort ? 'locked' : ''}" style="--w:${world.kleur}" ${world.binnenkort ? 'disabled' : `data-world="${world.id}"`}>
@@ -261,7 +261,7 @@
     app.innerHTML = `${header('kaart')}<section class="card world-head" style="--w:${world.kleur};--bg:url(img/getaleiland.webp);--bx:${WEZENS[world.wezen]?.x ?? 50}%;--by:${WEZENS[world.wezen]?.y ?? 50}%">${wezenImg(world, 'groot')}<span class="nr">§ ${world.nr} · ${esc(WEZENS[world.wezen]?.gebied || '')}</span><h1>${esc(world.titel)}</h1>
       <p class="stage-text">${esc(stageText(world))}</p>
       <p class="hint">Per minigame tot 3 sterren (${PTS.ster} punten per ster). Overal 3 sterren? Dan gaat het expertlevel open.</p>
-      <p class="hint eerlijk">✋ Oefen zonder rekenmachine, internet of hulp van anderen. Je docent ziet het als je tijdens een som wegklikt of een antwoord plakt.</p>
+      <p class="hint eerlijk">✋ Oefen zelf, zonder internet of hulp van anderen. Een rekenmachine mag: gebruik 🧮 bij de som of je eigen rekenmachine. Je docent ziet het als je tijdens een som naar een ander venster gaat of een antwoord plakt.</p>
       <span class="bar"><i style="width:${Math.round(worldPoints(world) / worldMax(world) * 100)}%"></i></span><small>${worldPoints(world)} van ${worldMax(world)} punten</small></section>
       ${adviceFor(world)}
       <section class="games" style="--w:${world.kleur}">${world.games.map((gameId) => gameRow(world, gameId)).join('')}${world.expert ? gameRow(world, world.expert) : ''}</section>`;
@@ -365,6 +365,36 @@
     return delen.map((z, i) => `<span class="zin ${i === delen.length - 1 ? 'vraagzin' : ''}">${esc(z)}</span>`).join('');
   }
 
+  // Rekenmachine op de pagina zelf: dan hoeft niemand naar een ander venster (dat telt als wegklikken)
+  const reken = { open: false, invoer: '', uitkomst: '' };
+  function rekenUit(tekst) {
+    const t = String(tekst).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/,/g, '.');
+    let i = 0;
+    const getal = () => { const m = t.slice(i).match(/^\d+(\.\d+)?|^\.\d+/); if (!m) throw new Error('getal'); i += m[0].length; return Number(m[0]); };
+    const factor = () => { if (t[i] === '-') { i += 1; return -factor(); } if (t[i] === '(') { i += 1; const w = som(); if (t[i] !== ')') throw new Error(')'); i += 1; return w; } return getal(); };
+    const term = () => { let w = factor(); while (t[i] === '*' || t[i] === '/') { const op = t[i]; i += 1; const r = factor(); w = op === '*' ? w * r : w / r; } return w; };
+    const som = () => { let w = term(); while (t[i] === '+' || t[i] === '-') { const op = t[i]; i += 1; const r = term(); w = op === '+' ? w + r : w - r; } return w; };
+    const w = som(); if (i !== t.length || !Number.isFinite(w)) throw new Error('fout');
+    return String(+w.toPrecision(12)).replace('.', ',');
+  }
+  function rekenHtml() {
+    if (!reken.open) return '';
+    const toetsen = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', ',', '=', '+', 'C', '⌫', '(', ')'];
+    return `<div class="reken" id="reken"><div class="reken-scherm"><span>${esc(reken.invoer || '0')}</span><b>${reken.uitkomst ? '= ' + esc(reken.uitkomst) : ''}</b></div>
+      <div class="reken-toetsen">${toetsen.map((k) => `<button type="button" data-reken="${k}" class="${'÷×−+='.includes(k) ? 'op' : ''}">${k}</button>`).join('')}</div></div>`;
+  }
+  function rekenToets(k) {
+    if (k === 'C') { reken.invoer = ''; reken.uitkomst = ''; }
+    else if (k === '⌫') reken.invoer = reken.invoer.slice(0, -1);
+    else if (k === '=') { try { reken.uitkomst = rekenUit(reken.invoer); } catch { reken.uitkomst = 'fout'; } }
+    else { if (reken.uitkomst && reken.uitkomst !== 'fout' && '÷×−+'.includes(k)) reken.invoer = reken.uitkomst; else if (reken.uitkomst) reken.invoer = ''; reken.uitkomst = ''; reken.invoer += k; }
+    const plek = document.getElementById('reken'); if (plek) plek.outerHTML = rekenHtml();
+  }
+  document.addEventListener('click', (event) => {
+    if (event.target.closest?.('#reken-knop')) { reken.open = !reken.open; const plek = document.getElementById('reken'); if (plek) plek.remove(); if (reken.open) document.querySelector('.answer-row')?.insertAdjacentHTML('afterend', rekenHtml()); return; }
+    const toets = event.target.closest?.('[data-reken]'); if (toets) rekenToets(toets.dataset.reken);
+  });
+
   function renderQuestion(feedback = null) {
     const v = current.vraag;
     const dots = Array.from({ length: current.total }, (_, index) => `<i class="${index < current.index ? 'done' : index === current.index ? 'now' : ''}"></i>`).join('');
@@ -378,7 +408,7 @@
     } else if (v.soort === 'keuze') {
       body = `<div class="choices keuzes">${v.opties.map((item) => `<button class="choice ${current.answered && item === current.keuze ? 'picked' : ''}" data-keuze="${esc(item)}" ${current.answered ? 'disabled' : ''}>${esc(item)}</button>`).join('')}</div>`;
     } else {
-      body = `<div class="answer-row"><input id="answer" inputmode="${v.soort === 'verhouding' ? 'text' : 'decimal'}" autocomplete="off" placeholder="${v.soort === 'verhouding' ? 'bijv. 3 : 4' : 'jouw antwoord'}" ${current.answered ? 'disabled' : ''}><button class="primary" id="check" ${current.answered ? 'disabled' : ''}>Controleer</button></div>`;
+      body = `<div class="answer-row"><input id="answer" inputmode="${v.soort === 'verhouding' ? 'text' : 'decimal'}" autocomplete="off" placeholder="${v.soort === 'verhouding' ? 'bijv. 3 : 4' : 'jouw antwoord'}" ${current.answered ? 'disabled' : ''}><button class="primary" id="check" ${current.answered ? 'disabled' : ''}>Controleer</button><button class="ghost reken-knop" id="reken-knop" type="button">🧮</button></div>${rekenHtml()}`;
     }
     const uitw = feedback && !feedback.goed && current.game.uitwerking ? current.game.uitwerking(v) : null;
     const fb = feedback ? (feedback.goed
@@ -482,7 +512,7 @@
   const merkWeg = () => { if (somBezig()) current.weg = true; };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return merkWeg();
-    if (somBezig() && current.weg && !document.querySelector('.toast.weg')) document.querySelector('.play')?.insertAdjacentHTML('afterbegin', '<div class="toast hervat weg">Je klikte weg tijdens deze som. Je docent ziet hoe vaak dat gebeurt.</div>');
+    if (somBezig() && current.weg && !document.querySelector('.toast.weg')) document.querySelector('.play')?.insertAdjacentHTML('afterbegin', '<div class="toast hervat weg">Je ging naar een ander venster tijdens deze som. Rekenmachine nodig? Gebruik 🧮 naast het antwoordvak of je eigen rekenmachine.</div>');
   });
   window.addEventListener('blur', merkWeg);
   document.addEventListener('paste', (event) => { if (event.target?.id === 'answer' && somBezig()) current.plak = true; });
