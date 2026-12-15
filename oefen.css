@@ -223,3 +223,5 @@ input:focus{outline:none;border-color:var(--goud);box-shadow:0 0 0 4px rgba(255,
 .sleep-hint{margin:-4px 0 4px;font-size:14px}
 .hint.eerlijk{background:rgba(255,214,107,.12);border:1px solid rgba(255,214,107,.35);border-radius:12px;padding:8px 12px;color:#ffe3a3}
 .toast.weg{background:rgba(255,170,90,.15);color:#ffc98f;border-color:rgba(255,170,90,.45)}
+.herkans-label{display:inline-block;background:rgba(123,92,255,.18);border:1px solid rgba(169,135,255,.45);color:#d9ccff;border-radius:10px;padding:6px 10px;font-size:14px;font-weight:700;margin:0 0 8px}
+#next:disabled{opacity:.55;cursor:wait}

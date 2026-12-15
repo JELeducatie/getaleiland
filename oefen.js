@@ -139,9 +139,9 @@
       if (fout > 0) perGame.push([key.split(':').pop(), fout]);
     }
     const zwak = perGame.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, f]) => `${g}:${f}`);
-    // Signalen van hulpmiddelen: alleen aantallen (weggeklikt, waarvan goed, geplakt, binnen 2 s, goed na > 60 s)
+    // Signalen: alleen aantallen (weggeklikt, waarvan goed, geplakt, binnen 2 s, goed na > 60 s, afgeraffelde rondes, vergelijkbare sommen, waarvan hersteld)
     const h = (state.hulp || {})[state.niveau];
-    if (h) zwak.push(`~${h.w || 0}.${h.wg || 0}.${h.p || 0}.${h.s || 0}.${h.t || 0}`);
+    if (h) zwak.push(`~${h.w || 0}.${h.wg || 0}.${h.p || 0}.${h.s || 0}.${h.t || 0}.${h.r || 0}.${h.hk || 0}.${h.hh || 0}`);
     const body = `AS2|${state.niveau}|${state.code}|${parts.join(',')}|Z${s.Z},R${s.R},E${s.E}|${helpers}|S${rondes}.${gesteld}.${goed}${zwak.length ? ';' + zwak.join(',') : ''}`;
     return `${body}|${hex4(fnv(`${body}|ascend-oefen`))}`;
   }
@@ -295,6 +295,7 @@
   function startGame(gameId, skipHelp = false, filmGezien = false) {
     if (stopFilm) { stopFilm(); stopFilm = null; }
     current.gameId = gameId; current.game = GAMES[gameId]; current.index = 0; current.correct = 0; current.fouten = {}; current.total = current.game.vragen || ROUND;
+    current.raffel = 0; current.foutGehad = false; current.herstel = false;
     const gs = gameState(current.world.id, gameId);
     // Een ronde die halverwege is afgebroken (verversen, terug) gaat verder waar hij was: fouten blijven tellen
     if (gs.lopend && gs.lopend.total === current.total) {
@@ -347,6 +348,16 @@
     }
   }
 
+  // Na een fout: een vergelijkbare som, om te zien of het een slordigheid was (telt niet mee voor de sterren)
+  function herstelQuestion() {
+    const vorig = current.vraag;
+    let v = current.game.vraag();
+    for (let i = 0; i < 40 && (String(v.tekst) === String(vorig.tekst) || v.soort !== vorig.soort || (vorig.sub && v.sub !== vorig.sub)); i += 1) v = current.game.vraag();
+    current.herstel = true; current.vraag = v; current.chosen = []; current.answered = false;
+    current.tStart = Date.now(); current.weg = false; current.plak = false;
+    renderQuestion();
+  }
+
   function renderQuestion(feedback = null) {
     const v = current.vraag;
     const dots = Array.from({ length: current.total }, (_, index) => `<i class="${index < current.index ? 'done' : index === current.index ? 'now' : ''}"></i>`).join('');
@@ -364,15 +375,15 @@
     }
     const uitw = feedback && !feedback.goed && current.game.uitwerking ? current.game.uitwerking(v) : null;
     const fb = feedback ? (feedback.goed
-      ? `<div class="feedback good"><b>${pick(['Goed!', 'Top!', 'Raak!', 'Yes!', 'Precies!'])}</b></div>`
+      ? (current.herstel ? '<div class="feedback good"><b>Hersteld! 💪</b> Dat was dus een slordigheidsfoutje.</div>' : `<div class="feedback good"><b>${pick(['Goed!', 'Top!', 'Raak!', 'Yes!', 'Precies!'])}</b></div>`)
       : `<div class="feedback bad"><div class="fout-kop"><b>Nog niet</b><span>Het goede antwoord: <b>${esc(v.soort === 'volgorde' ? v.antwoord.join(' < ') : v.toon)}</b></span></div>
         <p class="wat-mis">💡 ${esc(feedback.uitleg)}</p>
         ${uitw ? `<div class="uitwerking"><h3>Zo pak je het aan</h3>${uitw.vis && window.OefenFilm ? `<div class="film-beeld mini">${window.OefenFilm.beeld(uitw.vis, 99, -1)}</div>` : ''}<ol>${uitw.stappen.map((step) => `<li>${esc(step)}</li>`).join('')}</ol></div>` : ''}
-        <div class="row"><button class="spel-knop" id="next">Volgende som →</button>${current.game.film ? `<button class="ghost" data-uitleg="${current.gameId}">🎬 Uitleg opnieuw</button>` : ''}</div></div>`) : '';
+        <div class="row"><button class="spel-knop" id="next" data-label="${current.herstel ? 'Volgende som →' : 'Probeer een vergelijkbare som →'}">${current.herstel ? 'Volgende som →' : 'Probeer een vergelijkbare som →'}</button>${current.game.film ? `<button class="ghost" data-uitleg="${current.gameId}">🎬 Uitleg opnieuw</button>` : ''}</div></div>`) : '';
     const mood = feedback ? (feedback.goed ? 'blij' : 'oei') : '';
     app.innerHTML = `${header(`wereld:${current.world.id}`)}<section class="paneel play ${current.game.expert ? 'expert' : ''}" style="--w:${current.world.kleur}"><div class="play-head"><span class="icon">${current.game.icoon}</span><strong>${esc(current.game.titel)}</strong><span class="score">✔ ${current.correct}</span></div>
       <div class="voortgang">${dots}</div>
-      <div class="arena"><div class="maatje ${mood}">${wezenImg(current.world)}</div><div class="vraagvak"><p class="question">${esc(v.tekst)}</p>${v.vis && window.OefenFilm ? `<div class="film-beeld mini vraagbeeld">${window.OefenFilm.beeld(v.vis)}</div>` : ''}${body}<div class="error" id="err"></div></div></div>${fb}</section>`;
+      <div class="arena"><div class="maatje ${mood}">${wezenImg(current.world)}</div><div class="vraagvak">${current.herstel ? '<p class="herkans-label">🔁 Vergelijkbare som: laat zien dat je het nu wel kunt. Telt niet mee voor je sterren.</p>' : ''}<p class="question">${esc(v.tekst)}</p>${v.vis && window.OefenFilm ? `<div class="film-beeld mini vraagbeeld">${window.OefenFilm.beeld(v.vis)}</div>` : ''}${body}<div class="error" id="err"></div></div></div>${fb}</section>`;
     if (uitw && window.OefenFilm) window.OefenFilm.beweeg(app);
     const input = document.getElementById('answer');
     if (input && !current.answered) { input.focus(); input.addEventListener('keydown', (event) => { if (event.key === 'Enter') check(); }); document.getElementById('check').addEventListener('click', check); }
@@ -385,7 +396,16 @@
     }
     app.querySelectorAll('[data-keuze]').forEach((button) => button.addEventListener('click', () => { current.keuze = button.dataset.keuze; check(); }));
     document.getElementById('reset')?.addEventListener('click', () => { current.chosen = []; renderQuestion(); });
-    document.getElementById('next')?.addEventListener('click', () => { current.index += 1; nextQuestion(); });
+    document.getElementById('next')?.addEventListener('click', () => {
+      if (feedback && !feedback.goed && !current.herstel) return herstelQuestion();
+      current.herstel = false; current.index += 1; nextQuestion();
+    });
+    // Na een fout eerst de uitleg: de knop werkt pas na 3 seconden
+    const verder = document.getElementById('next');
+    if (verder && feedback && !feedback.goed) {
+      let n = 3; verder.disabled = true; verder.textContent = `Lees eerst de uitleg… ${n}`;
+      const klok = setInterval(() => { n -= 1; if (!document.body.contains(verder)) return clearInterval(klok); if (n <= 0) { clearInterval(klok); verder.disabled = false; verder.textContent = verder.dataset.label; } else verder.textContent = `Lees eerst de uitleg… ${n}`; }, 1000);
+    }
   }
 
   // Gekozen getallen: tikken = terugzetten, slepen = verplaatsen (muis en touch)
@@ -430,6 +450,15 @@
     if (current.plak) h.p += 1;
     if (duur < 2000) h.s += 1;
     if (result.goed && duur > 60000) h.t += 1;
+    // Afraffelen: na een eerdere fout in deze ronde binnen 3 seconden weer fout
+    if (!result.goed && duur < 3000 && current.foutGehad) current.raffel = (current.raffel || 0) + 1;
+    if (current.herstel) {
+      h.hk = (h.hk || 0) + 1; if (result.goed) h.hh = (h.hh || 0) + 1; save();
+      renderQuestion(result);
+      if (result.goed) setTimeout(() => { if (current.herstel && current.answered) { current.herstel = false; current.index += 1; nextQuestion(); } }, 1600);
+      return;
+    }
+    if (!result.goed) current.foutGehad = true;
     const bewaar = () => { gameState(current.world.id, current.gameId).lopend = { index: current.index + 1, correct: current.correct, fouten: { ...current.fouten }, total: current.total, helper: current.helper || null }; save(); };
     if (result.goed) {
       current.correct += 1; bewaar();
@@ -460,8 +489,11 @@
     gs.gesteld = (gs.gesteld || 0) + current.total; gs.goed = (gs.goed || 0) + current.correct;
     const stageBefore = stageOf(current.world); const glansBefore = glans(current.world);
     const messages = [];
+    // Afgeraffeld: na een fout steeds snel fout doorgeklikt → telt niet voor dagdoel en herstelpunten
+    const afgeraffeld = (current.raffel || 0) >= 3;
+    if (afgeraffeld) { state.hulp ||= {}; const hr = (state.hulp[state.niveau] ||= { w: 0, wg: 0, p: 0, s: 0, t: 0 }); hr.r = (hr.r || 0) + 1; }
     // Reflectie: een fout die je eerder maakte en nu niet meer (bij minstens 6 van de 8 goed) = herstelpunt
-    if (current.correct >= total - 2) {
+    if (current.correct >= total - 2 && !afgeraffeld) {
       for (const type of Object.keys(gs.fouten || {})) {
         if (type === 'anders' || gs.herstel[type] || current.fouten[type]) continue;
         gs.herstel[type] = true;
@@ -479,8 +511,10 @@
     }
     current.helper = null;
     const stageAfter = stageOf(current.world); const glansNieuw = glans(current.world) && !glansBefore;
-    const dagMelding = countRound();
+    const dagMelding = afgeraffeld ? '' : countRound();
     if (dagMelding) messages.push(dagMelding);
+    if (afgeraffeld) messages.push('Je klikte snel door na een fout. Deze ronde telt niet mee voor je dagdoel. Bij een fout leer je het meest van de uitleg.');
+    current.raffel = 0; current.foutGehad = false; current.herstel = false;
     save();
     const extra = (gs.best - before) * (current.game.expert ? PTS.expertSter : PTS.ster);
     const fouten = Object.values(current.fouten).reduce((sum, count) => sum + count, 0);
