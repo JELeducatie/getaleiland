@@ -225,3 +225,4 @@ input:focus{outline:none;border-color:var(--goud);box-shadow:0 0 0 4px rgba(255,
 .toast.weg{background:rgba(255,170,90,.15);color:#ffc98f;border-color:rgba(255,170,90,.45)}
 .herkans-label{display:inline-block;background:rgba(123,92,255,.18);border:1px solid rgba(169,135,255,.45);color:#d9ccff;border-radius:10px;padding:6px 10px;font-size:14px;font-weight:700;margin:0 0 8px}
 #next:disabled{opacity:.55;cursor:wait}
+.question .zin{display:block;font-weight:600;font-size:.92em;line-height:1.4}.question .zin.vraagzin{font-weight:800;font-size:1em;color:#ffe08a;margin-top:.35em}

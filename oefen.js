@@ -358,6 +358,13 @@
     renderQuestion();
   }
 
+  // Lange sommen: elke zin op een eigen regel, de eigenlijke vraag (laatste zin) uitgelicht
+  function zinnen(tekst) {
+    const delen = String(tekst).split(/(?<=[.!?])\s+(?=[A-Z0-9€À-Ý])/).filter(Boolean);
+    if (delen.length < 2) return esc(tekst);
+    return delen.map((z, i) => `<span class="zin ${i === delen.length - 1 ? 'vraagzin' : ''}">${esc(z)}</span>`).join('');
+  }
+
   function renderQuestion(feedback = null) {
     const v = current.vraag;
     const dots = Array.from({ length: current.total }, (_, index) => `<i class="${index < current.index ? 'done' : index === current.index ? 'now' : ''}"></i>`).join('');
@@ -383,7 +390,7 @@
     const mood = feedback ? (feedback.goed ? 'blij' : 'oei') : '';
     app.innerHTML = `${header(`wereld:${current.world.id}`)}<section class="paneel play ${current.game.expert ? 'expert' : ''}" style="--w:${current.world.kleur}"><div class="play-head"><span class="icon">${current.game.icoon}</span><strong>${esc(current.game.titel)}</strong><span class="score">✔ ${current.correct}</span></div>
       <div class="voortgang">${dots}</div>
-      <div class="arena"><div class="maatje ${mood}">${wezenImg(current.world)}</div><div class="vraagvak">${current.herstel ? '<p class="herkans-label">🔁 Vergelijkbare som: laat zien dat je het nu wel kunt. Telt niet mee voor je sterren.</p>' : ''}<p class="question">${esc(v.tekst)}</p>${v.vis && window.OefenFilm ? `<div class="film-beeld mini vraagbeeld">${window.OefenFilm.beeld(v.vis)}</div>` : ''}${body}<div class="error" id="err"></div></div></div>${fb}</section>`;
+      <div class="arena"><div class="maatje ${mood}">${wezenImg(current.world)}</div><div class="vraagvak">${current.herstel ? '<p class="herkans-label">🔁 Vergelijkbare som: laat zien dat je het nu wel kunt. Telt niet mee voor je sterren.</p>' : ''}<p class="question">${zinnen(v.tekst)}</p>${v.vis && window.OefenFilm ? `<div class="film-beeld mini vraagbeeld">${window.OefenFilm.beeld(v.vis)}</div>` : ''}${body}<div class="error" id="err"></div></div></div>${fb}</section>`;
     if (uitw && window.OefenFilm) window.OefenFilm.beweeg(app);
     const input = document.getElementById('answer');
     if (input && !current.answered) { input.focus(); input.addEventListener('keydown', (event) => { if (event.key === 'Enter') check(); }); document.getElementById('check').addEventListener('click', check); }
