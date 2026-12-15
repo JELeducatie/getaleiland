@@ -221,3 +221,5 @@ input:focus{outline:none;border-color:var(--goud);box-shadow:0 0 0 4px rgba(255,
 .chosen .chip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;border:0}
 .chosen .chip.sleept{position:relative;z-index:5;cursor:grabbing;box-shadow:0 10px 24px #0005;transition:none}
 .sleep-hint{margin:-4px 0 4px;font-size:14px}
+.hint.eerlijk{background:rgba(255,214,107,.12);border:1px solid rgba(255,214,107,.35);border-radius:12px;padding:8px 12px;color:#ffe3a3}
+.toast.weg{background:rgba(255,170,90,.15);color:#ffc98f;border-color:rgba(255,170,90,.45)}

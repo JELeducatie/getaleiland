@@ -138,8 +138,11 @@
       const fout = (gs.gesteld || 0) - (gs.goed || 0);
       if (fout > 0) perGame.push([key.split(':').pop(), fout]);
     }
-    const zwak = perGame.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, f]) => `${g}:${f}`).join(',');
-    const body = `AS2|${state.niveau}|${state.code}|${parts.join(',')}|Z${s.Z},R${s.R},E${s.E}|${helpers}|S${rondes}.${gesteld}.${goed}${zwak ? ';' + zwak : ''}`;
+    const zwak = perGame.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, f]) => `${g}:${f}`);
+    // Signalen van hulpmiddelen: alleen aantallen (weggeklikt, waarvan goed, geplakt, binnen 2 s, goed na > 60 s)
+    const h = (state.hulp || {})[state.niveau];
+    if (h) zwak.push(`~${h.w || 0}.${h.wg || 0}.${h.p || 0}.${h.s || 0}.${h.t || 0}`);
+    const body = `AS2|${state.niveau}|${state.code}|${parts.join(',')}|Z${s.Z},R${s.R},E${s.E}|${helpers}|S${rondes}.${gesteld}.${goed}${zwak.length ? ';' + zwak.join(',') : ''}`;
     return `${body}|${hex4(fnv(`${body}|ascend-oefen`))}`;
   }
 
@@ -221,6 +224,7 @@
     const list = worlds();
     app.innerHTML = `${header()}${notice ? `<div class="toast">${esc(notice)}</div>` : ''}${dagdoelCard()}${islandMap(list)}<section class="actions">
       <button class="primary big" data-go="scan">📱 Punten laten scannen</button><button class="ghost" data-go="bewaar">💾 Bewaarcode</button><button class="ghost" data-go="uit">Wissel van leerling</button></section>
+      <p class="hint eerlijk">✋ Oefen zonder rekenmachine, internet of hulp van anderen. Je docent ziet het als je tijdens een som wegklikt of een antwoord plakt.</p>
       <section class="worlds">${list.map((world) => {
         const points = worldPoints(world) + expertPoints(world); const max = worldMax(world) + (world.expert ? 3 * PTS.expertSter : 0);
         return `<button class="world ${world.binnenkort ? 'locked' : ''}" style="--w:${world.kleur}" ${world.binnenkort ? 'disabled' : `data-world="${world.id}"`}>
@@ -257,6 +261,7 @@
     app.innerHTML = `${header('kaart')}<section class="card world-head" style="--w:${world.kleur};--bg:url(img/getaleiland.webp);--bx:${WEZENS[world.wezen]?.x ?? 50}%;--by:${WEZENS[world.wezen]?.y ?? 50}%">${wezenImg(world, 'groot')}<span class="nr">§ ${world.nr} · ${esc(WEZENS[world.wezen]?.gebied || '')}</span><h1>${esc(world.titel)}</h1>
       <p class="stage-text">${esc(stageText(world))}</p>
       <p class="hint">Per minigame tot 3 sterren (${PTS.ster} punten per ster). Overal 3 sterren? Dan gaat het expertlevel open.</p>
+      <p class="hint eerlijk">✋ Oefen zonder rekenmachine, internet of hulp van anderen. Je docent ziet het als je tijdens een som wegklikt of een antwoord plakt.</p>
       <span class="bar"><i style="width:${Math.round(worldPoints(world) / worldMax(world) * 100)}%"></i></span><small>${worldPoints(world)} van ${worldMax(world)} punten</small></section>
       ${adviceFor(world)}
       <section class="games" style="--w:${world.kleur}">${world.games.map((gameId) => gameRow(world, gameId)).join('')}${world.expert ? gameRow(world, world.expert) : ''}</section>`;
@@ -334,6 +339,7 @@
     current.gehad.add(sjabloon(v));
     recent.push(String(v.tekst)); if (recent.length > 40) recent.splice(0, recent.length - 40);
     current.vraag = v; current.chosen = []; current.answered = false;
+    current.tStart = Date.now(); current.weg = false; current.plak = false;
     renderQuestion();
     if (current.hervat) {
       current.hervat = false;
@@ -417,6 +423,13 @@
     const result = current.game.controleer(v, v.soort === 'volgorde' ? current.chosen : v.soort === 'keuze' ? current.keuze : document.getElementById('answer').value);
     if (result.leeg) { document.getElementById('err').textContent = result.melding || 'Typ een getal. Een komma mag, bijvoorbeeld 3,58.'; return; }
     current.answered = true;
+    // Hulpmiddelen bijhouden (alleen tellingen)
+    state.hulp ||= {}; const h = (state.hulp[state.niveau] ||= { w: 0, wg: 0, p: 0, s: 0, t: 0 });
+    const duur = Date.now() - (current.tStart || Date.now());
+    if (current.weg) { h.w += 1; if (result.goed) h.wg += 1; }
+    if (current.plak) h.p += 1;
+    if (duur < 2000) h.s += 1;
+    if (result.goed && duur > 60000) h.t += 1;
     const bewaar = () => { gameState(current.world.id, current.gameId).lopend = { index: current.index + 1, correct: current.correct, fouten: { ...current.fouten }, total: current.total, helper: current.helper || null }; save(); };
     if (result.goed) {
       current.correct += 1; bewaar();
@@ -427,6 +440,16 @@
       renderQuestion(result);
     }
   }
+
+  // Wegklikken tijdens een som (ander tabblad of programma) en plakken in het antwoordveld
+  const somBezig = () => current.vraag && !current.answered && document.querySelector('.play');
+  const merkWeg = () => { if (somBezig()) current.weg = true; };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return merkWeg();
+    if (somBezig() && current.weg && !document.querySelector('.toast.weg')) document.querySelector('.play')?.insertAdjacentHTML('afterbegin', '<div class="toast hervat weg">Je klikte weg tijdens deze som. Je docent ziet hoe vaak dat gebeurt.</div>');
+  });
+  window.addEventListener('blur', merkWeg);
+  document.addEventListener('paste', (event) => { if (event.target?.id === 'answer' && somBezig()) current.plak = true; });
 
   function finishRound() {
     const gs = gameState(current.world.id, current.gameId);
